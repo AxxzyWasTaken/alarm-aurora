@@ -1,11 +1,11 @@
 pkgname=aurora-boot
 pkgver=20261018
-pkgrel=33
+pkgrel=34
 pkgdesc='Aurora Alarm boot integration'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/alarm-aurora'
-source=('90-aurora.conf' 'initialize-keyring' 'aurora-alarm-keyring.service' 'aurora-boot.hook' '80-aurora-image.preset' 'aurora-usb4.install' 'aurora-display.install' 'aurora-early-kms.install' 'aurora-early-kms' 'aurora-early-kms.service' '40-aurora-console.cfg' 'aurora-grub.hook' 'aurora-early-kms-wait' 'aurora-kms-handover.service' '45-aurora-mte.cfg' '10-aurora-kmod-static-nodes.conf' 'aurora-limine-migrate' 'aurora-limine-update' 'aurora-limine-cmdline' 'aurora-ubootvar' 'aurora-limine-oneshot' 'aurora-limine.hook' 'aurora-limine-confirm.service' 'aurora-limine.initcpio-post')
+source=('90-aurora.conf' 'initialize-keyring' 'aurora-alarm-keyring.service' 'aurora-boot.hook' '80-aurora-image.preset' 'aurora-usb4.install' 'aurora-display.install' 'aurora-early-kms.install' 'aurora-early-kms' 'aurora-early-kms.service' '40-aurora-console.cfg' 'aurora-grub.hook' 'aurora-early-kms-wait' 'aurora-kms-handover.service' '45-aurora-mte.cfg' '46-aurora-sme.cfg' '10-aurora-kmod-static-nodes.conf' 'aurora-limine-migrate' 'aurora-limine-update' 'aurora-limine-cmdline' 'aurora-ubootvar' 'aurora-limine-oneshot' 'aurora-limine.hook' 'aurora-limine-confirm.service' 'aurora-limine.initcpio-post')
 sha256sums=('9e0d1f9c7f1410ab2d84dce18e4fa4b5b5fc025b778bd567da6e617e7fc5c69a'
             '6acabc8e3aceb74725a82d4488ec81382bf77fe4baa86cb407a4014985837b66'
             'd1abff109369303df4e5ead2977d2642e0c13ce8a43a8841b97f9625aed6b59c'
@@ -17,10 +17,11 @@ sha256sums=('9e0d1f9c7f1410ab2d84dce18e4fa4b5b5fc025b778bd567da6e617e7fc5c69a'
             '0d5bdc7a1bd080d40042315cfa0ecf475fa85a91ca656ef21526a7c1b82563e2'
             'af791540c692e1d3c4c016e20839252e91ad4701651a4677e3c898808f1626ed'
             '1f82359775d046b787756ca06b6ce274c67b169b0e0bff7578670fea5f9039fe'
-            '97c44e78ac06ae3610ce102b4966ae636073e15ffb4723a7ffbe257a4abb947c'
+            'dd8d3dae21914c3927bd384c01ed933ffce5ce99fea7144464cbf8d37912494b'
             'c25b8ced2773f7d129d35ef24092355f65fdacb7beed5b29b253638b30dcbb7b'
             'c9c484403313cec79d278d4f2dff226fc876856924fb2c6aa75078b2e8cb3d74'
             '0083299b672fcb4942dbe7a1e87938fbf32e0980299e3e0cb2c38276169220ac'
+            '84b4a47ee46681a6750e1586960dedd7e84733428fad303ae09d450a5b38f4b2'
             'a1e727c7b6be0c16dbbefcfe119df2b4b1f25bfcbde0bbe61cd56c560159f43f'
             '12ad26e21150696d41f693c3f9a7a3baf3dbb51604dcacf3159f3183d000daa7'
             'fd6b7efa3416a6d79613eb080a323a5709bba262fc40bc5af79e68990d7ede78'
@@ -50,6 +51,7 @@ package() {
   # Arch's GRUB reads /etc/default/grub.d after /etc/default/grub.
   install -Dm644 40-aurora-console.cfg "$pkgdir/etc/default/grub.d/40-aurora-console.cfg"
   install -Dm644 45-aurora-mte.cfg "$pkgdir/etc/default/grub.d/45-aurora-mte.cfg"
+  install -Dm644 46-aurora-sme.cfg "$pkgdir/etc/default/grub.d/46-aurora-sme.cfg"
   install -Dm644 aurora-grub.hook "$pkgdir/usr/share/libalpm/hooks/95-aurora-grub.hook"
   install -Dm644 aurora-boot.hook "$pkgdir/usr/share/libalpm/hooks/95-aurora-boot.hook"
   # Limine: opt-in move from GRUB (aurora-limine-migrate), docs/limine-boot.md. GRUB stays installed.

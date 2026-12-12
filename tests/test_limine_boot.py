@@ -121,7 +121,7 @@ class Fixture(unittest.TestCase):
                           'GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 console=tty0"\n')
         dropins = r / 'etc/default/grub.d'
         for f in (BOOT / '40-aurora-console.cfg', BOOT / '45-aurora-mte.cfg',
-                  ROOT / 'packages/linux-aurora/50-aurora-user4k.cfg'):
+                  BOOT / '46-aurora-sme.cfg', ROOT / 'packages/linux-aurora/50-aurora-user4k.cfg'):
             write(dropins / f.name, f.read_text())
         self.fstab = write(r / 'etc/fstab', f'# root\nUUID={UUID} / btrfs rw,noatime,compress=zstd:1,subvol=/root 0 0\n'
                            'UUID=ABCD-1234 /boot/efi vfat rw 0 2\n')
@@ -179,14 +179,23 @@ class CmdlineTests(Fixture):
 
     def test_line_is_the_one_grub_mkconfig_would_boot(self):
         self.assertEqual(self.cmdline().stdout.split(),
-                         f'root=UUID={UUID} rw rootflags=subvol=root plymouth.ignore-serial-consoles user4k=on '
+                         f'root=UUID={UUID} rw rootflags=subvol=root plymouth.ignore-serial-consoles arm64.nosme user4k=on '
                          'quiet loglevel=3 console=tty0'.split())
+
+    def test_sme_opt_in_in_grub_defaults_omits_arm64_nosme(self):
+        for override in ('id_aa64pfr1.sme=2', 'id-aa64pfr1.sme=2'):
+            with self.subTest(override=override):
+                write(self.grub, 'GRUB_CMDLINE_LINUX="rootflags=subvol=root"\n'
+                      f'GRUB_CMDLINE_LINUX_DEFAULT="quiet {override}"\n')
+                words = self.cmdline().stdout.split()
+                self.assertIn(override, words)
+                self.assertNotIn('arm64.nosme', words)
 
     def test_extra_rootflags_are_kept_and_words_not_repeated(self):
         write(self.grub, 'GRUB_CMDLINE_LINUX="root=/dev/sda rootflags=subvol=other,ssd ro quiet"\n'
               'GRUB_CMDLINE_LINUX_DEFAULT="quiet user4k=off"\n')
         self.assertEqual(self.cmdline().stdout.split(),
-                         f'root=UUID={UUID} rw rootflags=subvol=root,ssd quiet plymouth.ignore-serial-consoles user4k=off'.split())
+                         f'root=UUID={UUID} rw rootflags=subvol=root,ssd quiet plymouth.ignore-serial-consoles arm64.nosme user4k=off'.split())
 
     def test_grub_subvolume_is_used_when_fstab_names_none(self):
         write(self.fstab, f'UUID={UUID} / btrfs rw 0 0\n')
@@ -308,7 +317,7 @@ class UpdateTests(Fixture):
         self.assertFalse((self.esp / 'Aurora/limine/linux-gone').exists())
         self.assertEqual((self.esp / 'EFI/limine/BOOTAA64.EFI').read_bytes(), self.limine.read_bytes())
         self.assertEqual(self.grub_efi.read_bytes(), b'GRUB EFI')
-        line = (f'root=UUID={UUID} rw rootflags=subvol=root plymouth.ignore-serial-consoles user4k=on '
+        line = (f'root=UUID={UUID} rw rootflags=subvol=root plymouth.ignore-serial-consoles arm64.nosme user4k=on '
                 'quiet loglevel=3 console=tty0')
         conf = (self.esp / 'limine.conf').read_text()
         self.assertEqual(conf.split('\n', 1)[1], f'''timeout: 1
@@ -366,7 +375,7 @@ remember_last_entry: no
     def test_a_ctxr_window_boots_each_kernel_as_a_uki_first(self):
         self.ctxr('apple,j704', 'apple,t8142', 'apple,arm-platform')
         self.update()
-        line = (f'root=UUID={UUID} rw rootflags=subvol=root plymouth.ignore-serial-consoles user4k=on '
+        line = (f'root=UUID={UUID} rw rootflags=subvol=root plymouth.ignore-serial-consoles arm64.nosme user4k=on '
                 'quiet loglevel=3 console=tty0')
         for k, rel in (('linux-aurora', '7.3.0'), ('linux-aurora-trial', '7.4.0')):
             # Sections at the 0x1000 boundaries after the stub's last one (0x5100), each after the one before.
@@ -799,6 +808,43 @@ class PackageTests(unittest.TestCase):
                 )
                 self.assertEqual(r.stderr, '')
                 self.assertEqual(r.stdout, expect)
+
+    def test_sme_dropin_chroot_idempotent_and_preserves_opt_in(self):
+        cfg = BOOT / '46-aurora-sme.cfg'
+        pkgbuild = (BOOT / 'PKGBUILD').read_text()
+        self.assertIn("'46-aurora-sme.cfg'", pkgbuild)
+        self.assertIn('install -Dm644 46-aurora-sme.cfg "$pkgdir/etc/default/grub.d/46-aurora-sme.cfg"', pkgbuild)
+        self.assertIn('Target = etc/default/grub.d/46-aurora-sme.cfg\n', (BOOT / 'aurora-grub.hook').read_text())
+        for shell in ('sh', 'bash'):
+            # Chroot / missing /proc/device-tree: adds arm64.nosme once with zero stderr even under set -u.
+            r = subprocess.run(
+                [shell, '-u', '-c', f'. "{cfg}"; . "{cfg}"; printf "%s" "$GRUB_CMDLINE_LINUX"'],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(r.stderr, '')
+            self.assertEqual(r.stdout, 'arm64.nosme')
+            r = subprocess.run(
+                [shell, '-u', '-c', f'GRUB_CMDLINE_LINUX="rootflags=subvol=root"; GRUB_CMDLINE_LINUX_DEFAULT="quiet"; . "{cfg}"; . "{cfg}"; printf "%s" "$GRUB_CMDLINE_LINUX"'],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(r.stderr, '')
+            self.assertEqual(r.stdout, 'rootflags=subvol=root arm64.nosme')
+            # Existing arm64.nosme or SME override in either GRUB variable must be preserved without adding arm64.nosme.
+            for cmd, default in (
+                ('rootflags=subvol=root arm64.nosme', 'quiet'),
+                ('rootflags=subvol=root', 'quiet arm64.nosme'),
+                ('rootflags=subvol=root id_aa64pfr1.sme=2', 'quiet'),
+                ('rootflags=subvol=root', 'quiet id_aa64pfr1.sme=2'),
+                ('rootflags=subvol=root id-aa64pfr1.sme=2', 'quiet'),
+                ('rootflags=subvol=root', 'quiet id-aa64pfr1.sme=2'),
+            ):
+                with self.subTest(shell=shell, cmd=cmd, default=default):
+                    r = subprocess.run(
+                        [shell, '-u', '-c', f'GRUB_CMDLINE_LINUX="{cmd}"; GRUB_CMDLINE_LINUX_DEFAULT="{default}"; . "{cfg}"; printf "%s" "$GRUB_CMDLINE_LINUX"'],
+                        capture_output=True, text=True, check=True,
+                    )
+                    self.assertEqual(r.stderr, '')
+                    self.assertEqual(r.stdout, cmd)
 
 if __name__ == '__main__':
     unittest.main()
