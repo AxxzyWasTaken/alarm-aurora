@@ -1,14 +1,14 @@
 pkgbase=mesa-aurora
 pkgname=('mesa-aurora' 'vulkan-aurora' 'opencl-rusticl-aurora' 'vulkan-lavapipe-aurora')
 epoch=1
-pkgver=27.0.0_devel.202612122238.a172c822781
+pkgver=27.0.0_devel.202612122303.a4a28276bee
 pkgrel=1
 pkgdesc='Aurora Gallium, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/mesa'
 license=('MIT')
-_commit=a172c8227812e957b80bc3a81146e087f44016d4
+_commit=a4a28276bee9be8ddcc8641e11a5c2d94090a121
 # Matched to the DRM UAPI in aurora-silicon/linux main.
 # Native GL/Honeykrisp link neither LLVM nor SPIRV-Tools; software drivers
 # retain those runtimes in their separate packages. Arch Linux ARM moves both
