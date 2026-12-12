@@ -2,7 +2,7 @@ pkgbase=mesa-aurora
 pkgname=('mesa-aurora' 'vulkan-aurora' 'opencl-rusticl-aurora' 'vulkan-lavapipe-aurora')
 epoch=1
 pkgver=27.0.0_devel.202612101351.bc0019eb63c
-pkgrel=2
+pkgrel=3
 pkgdesc='Aurora Gallium, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
@@ -46,7 +46,7 @@ _options=(-Dplatforms=x11,wayland
   -Dvulkan-drivers=asahi,amd,intel,intel_hasvk,nouveau
   -Damd-options= -Dgallium-va=enabled
   -Degl=enabled -Dgbm=enabled -Dglx=dri -Dgles1=enabled -Dgles2=enabled
-  -Dglvnd=enabled -Dvideo-codecs=all -Dvulkan-layers=
+  -Dglvnd=enabled -Dvideo-codecs=all -Dvulkan-layers=device-select
   -Dexpat=enabled -Dzstd=enabled -Dlmsensors=enabled -Dlibunwind=disabled -Dvalgrind=disabled)
 # arch-meson's flags without --auto-features enabled, which would require
 # features this driver set cannot have, such as the VA front end.
@@ -66,6 +66,7 @@ build() {
   local _tools_options=("${_options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=asahi,swrast}")
   _tools_options=("${_tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=asahi,zink,softpipe}")
   _tools_options=("${_tools_options[@]/#-Dgallium-va=*/-Dgallium-va=disabled}")
+  _tools_options=("${_tools_options[@]/#-Dvulkan-layers=*/-Dvulkan-layers=}")
   _meson mesa tools "${_tools_options[@]}" -Dllvm=enabled -Ddraw-use-llvm=true -Dgallium-rusticl=true -Dbuild-tests=false
   ninja -C tools -j "${OMARCHY_BUILD_JOBS:-10}" \
     src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc \
@@ -97,6 +98,10 @@ check() {
     grep -q 'Machine:.*AArch64' || return 1
   grep -F '"library_path": "/usr/lib/libvulkan_lvp.so"' \
     "$srcdir/tools/src/gallium/targets/lavapipe/lvp_icd.aarch64.json" || return 1
+  readelf -h "$srcdir/mesa-stage/usr/lib/libVkLayer_MESA_device_select.so" | \
+    grep -q 'Machine:.*AArch64' || return 1
+  grep -F '"library_path": "libVkLayer_MESA_device_select.so"' \
+    "$srcdir/mesa-stage/usr/share/vulkan/implicit_layer.d/VkLayer_MESA_device_select.json" || return 1
   # Nothing in the native GL/Vulkan stage may follow the system's LLVM or SPIRV-Tools.
   [[ -d $srcdir/mesa-stage ]] || return 1
   local binary dependencies
@@ -112,11 +117,11 @@ check() {
 package_mesa-aurora() {
   pkgdesc='Aurora OpenGL, PCIe eGPU Gallium, and VA-API drivers'
   depends=('expat' 'glibc' 'gcc-libs' 'libdrm' 'libelf' 'libglvnd' 'libx11' 'libxcb' 'libxext'
-           'libxshmfence' 'libxxf86vm' 'lm_sensors' 'wayland' 'zlib' 'zstd'
-           'vulkan-mesa-implicit-layers')
-  provides=("mesa=$epoch:$pkgver" 'mesa-libgl' 'opengl-driver' 'libgbm.so' 'libva-mesa-driver')
-  conflicts=('mesa' 'libva-mesa-driver')
-  replaces=('libva-mesa-driver')
+           'libxshmfence' 'libxxf86vm' 'lm_sensors' 'wayland' 'zlib' 'zstd')
+  provides=("mesa=$epoch:$pkgver" 'mesa-libgl' 'opengl-driver' 'libgbm.so' 'libva-mesa-driver'
+            "vulkan-mesa-implicit-layers=$epoch:$pkgver" "vulkan-mesa-device-select=$epoch:$pkgver")
+  conflicts=('mesa' 'libva-mesa-driver' 'vulkan-mesa-implicit-layers' 'vulkan-mesa-device-select')
+  replaces=('libva-mesa-driver' 'vulkan-mesa-implicit-layers' 'vulkan-mesa-device-select')
   cp -a "$srcdir/mesa-stage/usr" "$pkgdir/"
   rm "$pkgdir"/usr/lib/libvulkan_*.so
   rm "$pkgdir"/usr/share/vulkan/icd.d/*.json

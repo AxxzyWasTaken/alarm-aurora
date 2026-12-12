@@ -145,6 +145,14 @@ if base is not None:
         raise ValueError(f"synced [aurora] database {actual} differs from Edge base {base['database_sha256']}")
 PY
 fi
+# On a fresh install pacman picks the exact xorg-xwayland name in Extra
+# before Aurora's provider. Older snapshots predate the Aurora package.
+if [[ $profile != arch-minimal ]]; then
+  aurora_packages=$(chroot "$mountroot" pacman -Slq aurora)
+  if grep -Fxq xorg-xwayland-aurora <<< "$aurora_packages"; then
+    packages+=(aurora/xorg-xwayland-aurora)
+  fi
+fi
 chroot "$mountroot" pacman -Sup --noconfirm --needed "${packages[@]}" >/dev/null
 attempt=1
 until chroot "$mountroot" pacman -Suw --noconfirm --needed "${packages[@]}"; do

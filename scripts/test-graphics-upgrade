@@ -7,9 +7,9 @@ packages=${1:?directory containing freshly built packages}
 commit=$(python3 -c 'import json; print(json.load(open("/src/sources.json"))["mesa-aurora"]["commit"])')
 proof=/src/out/graphics-upgrade
 mkdir -p "$proof/stock"
-pacman -S --noconfirm --needed mesa opencl-mesa vulkan-asahi vulkan-swrast clinfo pkgconf vulkan-tools pyalpm
+pacman -S --noconfirm --needed mesa opencl-mesa vulkan-asahi vulkan-swrast vulkan-mesa-implicit-layers clinfo pkgconf vulkan-tools pyalpm
 # Preserve signed stock archives and exact installed bytes before replacement.
-pacman -Sw --noconfirm --cachedir "$proof/stock" mesa opencl-mesa vulkan-asahi vulkan-swrast
+pacman -Sw --noconfirm --cachedir "$proof/stock" mesa opencl-mesa vulkan-asahi vulkan-swrast vulkan-mesa-implicit-layers
 # Pacman epoch colons are valid on Linux but rejected by artifact upload.
 # Preserve original signed archive names inside one portable evidence file.
 tar -cf "$proof/stock-packages.tar" -C "$proof" stock
@@ -21,16 +21,18 @@ sha256sum "${files[@]}" > "$proof/before.sha256"
 cp /etc/pacman.conf "$proof/pacman.conf"
 sed -i '/^\[options\]$/a LocalFileSigLevel = Optional' "$proof/pacman.conf"
 # Answer normal conflict-removal prompts; do not force files or ignore deps.
-printf 'y\ny\ny\ny\ny\n' | pacman --config "$proof/pacman.conf" -U \
+printf 'y\ny\ny\ny\ny\ny\n' | pacman --config "$proof/pacman.conf" -U \
   "$packages"/mesa-aurora-*.pkg.tar.* "$packages"/vulkan-aurora-*.pkg.tar.* \
   "$packages"/opencl-rusticl-aurora-*.pkg.tar.* \
   "$packages"/vulkan-lavapipe-aurora-*.pkg.tar.*
 pacman -Q | sort > "$proof/after.txt"
-for name in mesa opencl-mesa vulkan-asahi vulkan-swrast; do refute installed "$name"; done
+for name in mesa opencl-mesa vulkan-asahi vulkan-swrast vulkan-mesa-implicit-layers; do refute installed "$name"; done
 pacman -Q mesa-aurora vulkan-aurora opencl-rusticl-aurora vulkan-lavapipe-aurora
-pacman -T 'opencl-driver' 'opencl-mesa' 'opencl-rusticl-mesa' 'libgbm.so' 'mesa'
+pacman -T 'opencl-driver' 'opencl-mesa' 'opencl-rusticl-mesa' 'libgbm.so' 'mesa' 'vulkan-mesa-implicit-layers' 'vulkan-mesa-device-select'
 test -f /usr/lib/libgbm.so
 test -f /usr/include/gbm.h
+test -f /usr/lib/libVkLayer_MESA_device_select.so
+test -f /usr/share/vulkan/implicit_layer.d/VkLayer_MESA_device_select.json
 pkg-config --exists gbm egl
 # Mesa renames libvulkan_asahi.so to libvulkan_aurora.so; check whichever vulkan-aurora ships.
 vulkan=/usr/lib/libvulkan_aurora.so
@@ -85,11 +87,11 @@ root = Path(sys.argv[1])
 packages = lambda name: dict(line.split(' ', 1) for line in (root / name).read_text().splitlines())
 before, after = packages('before.txt'), packages('after.txt')
 removed = before.keys() - after.keys()
-assert removed == {'mesa', 'opencl-mesa', 'vulkan-asahi', 'vulkan-swrast'}, removed
+assert removed == {'mesa', 'opencl-mesa', 'vulkan-asahi', 'vulkan-swrast', 'vulkan-mesa-implicit-layers'}, removed
 assert all(after[name] == version for name, version in before.items() if name not in removed)
 PY
 mapfile -t stock < <(find "$proof/stock" -type f -name '*.pkg.tar.*' ! -name '*.sig' | sort)
-printf 'y\ny\ny\ny\ny\n' | pacman --config "$proof/pacman.conf" -U "${stock[@]}"
+printf 'y\ny\ny\ny\ny\ny\n' | pacman --config "$proof/pacman.conf" -U "${stock[@]}"
 pacman -Q | sort > "$proof/rollback.txt"
 cmp "$proof/before.txt" "$proof/rollback.txt"
 sha256sum -c "$proof/before.sha256"
