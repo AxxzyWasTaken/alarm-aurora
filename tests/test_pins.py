@@ -112,6 +112,9 @@ class PinTests(unittest.TestCase):
         self.assertNotIn('0001-restore-legacy-speaker-graphs.patch', recipe)
         self.assertIn('0001-install-no-speaker-graphs.patch', recipe)
         self.assertIn('99-aurora-speaker-irq.conf', recipe)
+        self.assertIn('90-aurora-max-quantum.conf', recipe)
+        self.assertIn('default.clock.max-quantum = 1024',
+                      (ROOT / 'packages/aurora-audio/90-aurora-max-quantum.conf').read_text())
         # The Asahi speaker DSP of the speakersafetyd user opt-out is opt-in:
         # no group, no replaces/provides, nothing depends on it, and check()
         # keeps it out of wireplumber.conf.d (aurora-speaker-stack links it).
