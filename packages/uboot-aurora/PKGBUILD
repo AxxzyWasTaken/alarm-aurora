@@ -1,12 +1,12 @@
 pkgname=uboot-aurora
 pkgver=2026.07.aurora15
-pkgrel=2
+pkgrel=3
 pkgdesc='Aurora common Apple Silicon U-Boot with Neo MTP handoff'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/u-boot'
 license=('GPL-2.0-or-later')
-_commit=0eb95ea82e8abf98a58edfde0d1c6ca77e8e27da
+_commit=44d2a3e6247283cefdc2c94c337f2f69f5f8ccc3
 provides=("uboot-asahi=$pkgver")
 conflicts=('uboot-asahi' 'uboot-asahi-j700')
 replaces=('uboot-asahi-j700')
