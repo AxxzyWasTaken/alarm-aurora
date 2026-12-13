@@ -18,10 +18,11 @@ for dev in /sys/bus/platform/devices/*; do
   [[ -r $dev/modalias ]] || continue
   read -r alias < "$dev/modalias" || continue
   case $alias in
-    *Capple,display-subsystem*|*Capple,dcp*) ;;
+    *Capple,*display-subsystem*|*Capple,*dcp*) ;;
     # appledrm waits for every DCP; an external one binds only after its
-    # Type-C PHY, whose retimer or PD controller sits on an I2C bus.
-    *Capple,*atcphy*|*Capple,*-dp-phy*|*Capple,*-combo-phy*|*Capple,*-dptx-phy*|*Capple,*-display-crossbar*|*Capple,*-i2cC*|*Capple,i2c) ;;
+    # Type-C PHY, whose retimer or PD controller sits on an I2C or SPMI bus,
+    # and Thunderbolt/USB4 dock displays also need the ACIO/NHI controllers.
+    *Capple,*atcphy*|*Capple,*-dp-phy*|*Capple,*-combo-phy*|*Capple,*-dptx-phy*|*Capple,*-display-crossbar*|*Capple,*-i2cC*|*Capple,i2c|*Capple,*spmi*|*Capple,*-usb4-acio*|*Capple,*-usb4-nhi*) ;;
     *) continue ;;
   esac
   devices+=("$(cd -P "$dev" && pwd)")
@@ -31,4 +32,5 @@ for dev in /sys/bus/platform/devices/*; do
 done
 (( ${#devices[@]} )) || exit 0
 udevadm trigger --action=add "${devices[@]}"
+udevadm trigger --action=add --subsystem-match=spmi --subsystem-match=i2c --subsystem-match=typec --subsystem-match=thunderbolt
 udevadm trigger --action=add --subsystem-match=drm
