@@ -44,7 +44,7 @@ ANE, display and fan legs of Low Power Mode are not covered yet. Measurements
 are in the aurora-platform README. Performance is still never mapped to the
 `performance` governor.
 
-## M5 Pro and Max: the kernel's platform profile
+## Kernel platform profiles
 
 On T6050 the kernel's CLPC driver registers a platform profile,
 `apple-clpc`, after macOS's power modes
@@ -58,13 +58,20 @@ and gave 76.3 Gfma/s; macOS's Low Power gave 14.3-14.7 W and 67.0 Gfma/s.
 A device tree boot has the profile only as a class device
 (`/sys/class/platform-profile`); `/sys/firmware/acpi/platform_profile` exists
 only with ACPI, and stock PPD reads only that file. `packages/power-profiles-daemon`
-is Arch's 0.30-1 recipe with one patch: without the ACPI file, PPD drives the
-first class device instead (driver `platform_profile`; power-saver writes
-`low-power`). Its pkgrel 1.1 sorts above ALARM's 1. With the kernel handler
-present, `aurora-power-budget` does not cap a second time: it hands the
-handler each profile by the names its `choices` file lists, finds the value
-PPD already wrote there and writes nothing, and caps the CPU itself only while
-the handler does not hold `low-power`
+uses Arch's recipe with two patches. Without the ACPI file, PPD drives the
+first class device through the `platform_profile` driver. The package
+release is 0.30-1.2.
+
+On class devices offering only `low-power` and `balanced`, Power Saver writes
+`low-power` and Balanced restores `balanced`. Performance appears only if
+another driver supplies it. Selecting CPU-only Performance also returns
+the platform to `balanced`. On a boot where Performance is unavailable,
+PPD starts in Balanced if Performance was saved. It keeps that preference
+for a later boot unless the user selects another profile.
+
+When the kernel handler is present, `aurora-power-budget` checks the
+available choices and skips the write if PPD already selected the requested
+profile. It caps the CPU itself only while the handler is outside `low-power`
 ([aurora-platform#38](https://github.com/aurora-silicon/aurora-platform/pull/38)).
 `journalctl -u aurora-power-budget` logs each hand-over, and
 `/run/aurora-power-budget/status.json` shows `kernel_profiles`.
