@@ -1,15 +1,15 @@
 # Native GE-Proton bundle with ABI-matched ARM64 ntdll and matching Aurora FEX Wine libraries.
 pkgname=aurora-proton
 pkgver=11.9
-pkgrel=2
-pkgdesc='Native ARM64 Proton ntdll and FEX Wine pair with verified first-launch GE preparation'
+pkgrel=3
+pkgdesc='Native ARM64 Proton SVE, audio, and FEX Wine fixes with verified first-launch GE preparation'
 arch=('aarch64')
 url='https://github.com/GloriousEggroll/proton-ge-custom'
 # Shipped: Wine's ntdll.so and the SVE guard (LGPL-2.1-or-later), Aurora FEX Wine
 # DLLs/Unix libraries (MIT/Apache-2.0/BSL-1.0/BSD-3-Clause/GPL-2.0-only),
 # prepare-proton.py and packaging (MIT). GE's own files are downloaded by each user.
 license=('LGPL-2.1-or-later' 'MIT' 'Apache-2.0' 'BSL-1.0' 'BSD-3-Clause' 'GPL-2.0-only')
-depends=('glibc' 'python' 'coreutils' 'ca-certificates')
+depends=('glibc' 'libpulse' 'systemd-libs' 'alsa-lib' 'python' 'coreutils' 'ca-certificates')
 makedepends=('autoconf' 'bison' 'flex' 'perl' 'python' 'pkgconf' 'clang' 'lld' 'llvm' 'patchelf'
              'cmake' 'ninja' 'gcc')
 # Retain the checked library bytes; inherited hardening/LTO must not alter Wine/FEX ABI.
@@ -55,6 +55,7 @@ source+=(
   build-fex-wine.sh
   verify-proton.py
   wine-sve-guard.patch
+  wine-pulse-cap-8ch.patch
   README.md
   prepare-proton.py
 )
@@ -78,11 +79,12 @@ sha256sums=(
   'aa68d77ef88475db710bf647017f5ccb13ceec6f55f3defa37e995b043eb990b'
   'e0099a9035521b29523915fae2e5f1b38229df896191e4a046f7b0d55a45c7d2'
   '34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162'
-  '6a5fcac14170282a649df4523539a67522fa915ffe5e286f108dcaf925292a4b'
+  '5fc790f1e6ca1502a2ce41ef2693264b7e371116d77bfc1da8b27e714d06d1d0'
   'd514445e22794261560ef0109710f08449e0a145c92843049f71079c2c1fb6d2'
   '36fc75f5654f43261fccf2536f2701f0c7bc733d595b83d22c5f0061454416fb'
   '618d130c651d2c556c52e2ac8ef2f7215a50c3203f72cff17764553413ccd797'
-  'dc94584d64029034dd7b0145789eff002b3e255e5d0cdef42a5c46f80ddd3ac9'
+  '3427e2a3e073f2ad811a22c44875a33cc73345e7d1cbd63bc1d83b0ea56ba0fb'
+  '684ee3d18c908dd77bfb5fac05dd78a3ae7d4db6343424f862ba1d0b835f46e3'
   'd1a85e080e823410c7b6a4434d33a6c25b5efd344dd124f0fb9e8bad9cd3194e'
 )
 noextract=(
@@ -117,10 +119,13 @@ build() {
   bash "$srcdir/build-ntdll.sh" "$srcdir/ntdll-build" \
     "$srcdir/$_wine_commit.tar.gz" "$srcdir/GE-Proton11-9.tar.gz" \
     "$srcdir/$_staging_commit.tar.gz" "$srcdir/e813ca5771658b00875924ab88d525322e50d39f.patch" \
-    "$srcdir/vk.xml" "$srcdir/video.xml" "$srcdir/wine-sve-guard.patch"
+    "$srcdir/vk.xml" "$srcdir/video.xml" "$srcdir/wine-sve-guard.patch" \
+    "$srcdir/wine-pulse-cap-8ch.patch"
   # Required even for makepkg --nocheck: refuse an incompatible replacement.
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/ntdll.so" \
     "$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" \
+    "$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
 
   bash "$srcdir/build-fex-wine.sh" "$srcdir/fex-wine-build" \
     "$srcdir/fex-src" "$_fex_commit" "$srcdir/llvm-mingw"
@@ -131,6 +136,8 @@ build() {
 check() {
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/ntdll.so" \
     "$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" \
+    "$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
   PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
     "$srcdir/bundle/files/lib/wine" "$srcdir/fex-wine-build/install/usr/lib/wine"
   test -x "$srcdir/bundle/proton"
@@ -140,12 +147,15 @@ check() {
 package() {
   local destination="$pkgdir/usr/share/aurora-proton/$_revision"
   local library="$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
+  local pulse_library="$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
   local fex_wine="$srcdir/fex-wine-build/install/usr/lib/wine"
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/ntdll.so" "$library"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" "$pulse_library"
   PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
     "$srcdir/bundle/files/lib/wine" "$fex_wine"
   install -dm755 "$destination" "$destination/fex/aarch64-unix" "$destination/fex/aarch64-windows"
   install -m755 "$library" "$destination/ntdll.so"
+  install -m755 "$pulse_library" "$destination/winepulse.so"
   install -m755 "$fex_wine/aarch64-unix/libarm64ecfex.so" "$destination/fex/aarch64-unix/libarm64ecfex.so"
   install -m755 "$fex_wine/aarch64-unix/libwow64fex.so" "$destination/fex/aarch64-unix/libwow64fex.so"
   install -m755 "$fex_wine/aarch64-windows/libarm64ecfex.dll" "$destination/fex/aarch64-windows/libarm64ecfex.dll"
@@ -166,6 +176,10 @@ def sha(path):
 ntdll_sha = sha(destination / "ntdll.so")
 replacements = {
     "files/lib/wine/aarch64-unix/ntdll.so": {"source": "ntdll.so", "sha256": ntdll_sha},
+    "files/lib/wine/aarch64-unix/winepulse.so": {
+        "source": "winepulse.so",
+        "sha256": sha(destination / "winepulse.so"),
+    },
     "files/lib/wine/aarch64-unix/libarm64ecfex.so": {
         "source": "fex/aarch64-unix/libarm64ecfex.so",
         "sha256": sha(destination / "fex/aarch64-unix/libarm64ecfex.so"),
@@ -225,4 +239,5 @@ PY
   install -m644 "$srcdir/fex-src/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/FEX-LICENSE"
   install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$srcdir/wine-sve-guard.patch" "$pkgdir/usr/share/doc/$pkgname/wine-sve-guard.patch"
+  install -Dm644 "$srcdir/wine-pulse-cap-8ch.patch" "$pkgdir/usr/share/doc/$pkgname/wine-pulse-cap-8ch.patch"
 }
