@@ -443,7 +443,7 @@
     "corresponding_source": {
       "archive_file": "aurora-proton-11.9-3-source.tar",
       "source_url": "https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-3-source.tar",
-      "sha256": "d3382c494bfc7b8ed2f39aed6bdef5628fe83d2546f64f78eaeca9c724773ab0"
+      "sha256": "aee36cb58a100e8004ecc3f63bff7d74af8465eb9061ed76ff39c5a1b2e84ed6"
     }
   },
   "nvidia-open-aurora-dkms": {

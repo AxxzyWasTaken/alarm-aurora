@@ -9,6 +9,7 @@ Offer the mix format for wider requests and reject direct initialization
 instead of reinterpreting the caller's frame size.
 
 --- a/dlls/winepulse.drv/pulse.c
++++ b/dlls/winepulse.drv/pulse.c
 @@ -1354,6 +1354,24 @@
          }
      }
