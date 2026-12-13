@@ -77,7 +77,7 @@ class FexBundleTests(unittest.TestCase):
 
 class ManifestTests(unittest.TestCase):
     def test_x86_requires_the_first_fex_bundle_release(self):
-        self.assertIn("depends=('fex-emu>=2610.r202611281809.d0165c3130a-3')",
+        self.assertIn("depends=('fex-emu>=2610.r202612121133.83f95809e5b-2')",
                       (X86 / 'PKGBUILD').read_text())
 
     def test_x86_extension_ships_no_fex_or_vdso_thunk(self):

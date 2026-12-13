@@ -41,7 +41,7 @@ build() {
 }
 
 package() {
-  depends=('fex-emu>=2610.r202611281809.d0165c3130a-3')
+  depends=('fex-emu>=2610.r202612121133.83f95809e5b-2')
   local branch tree
   for branch in 25.08 26.08; do
     tree="$pkgdir/usr/share/aurora-flatpak-gl/x86_64/$branch"
