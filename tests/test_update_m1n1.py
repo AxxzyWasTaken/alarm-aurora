@@ -6,6 +6,7 @@ generation. scripts/test-stage2-transactions runs the shell entry point and
 the pacman hook in real pacman transactions.
 """
 import contextlib
+import fcntl
 import io
 import gzip
 import hashlib
@@ -424,10 +425,10 @@ def git_blob(path):
 
 
 # fedora-aurora packages/update-aura (aurora-silicon/fedora-aurora#193, #207, #226, #232, #251, #324, #368,
-# #372, #453, #520, #601, #625, #656) as git blob ids: these files are shared with Fedora byte for byte.
+# #372, #453, #520, #601, #625, #656, #693, #698) as git blob ids: these files are shared with Fedora byte for byte.
 FEDORA_BLOBS = {
-    'bootchain.py': '2fe39d38817e6b5d92100f99d3ac9628854da596',
-    'test_bootchain.py': '4a5fe69a3f96201b92a387d8c6503049ec56fbca',
+    'bootchain.py': '6f60f4de75662d4bfe60e1fc81a41348d7e02720',
+    'test_bootchain.py': 'c0973ec86cc1b4e118f9efa8eab33a53011fb872',
     'aurora-stage2-commit.service': '6f9de701f9485dc4b869e8b73f4ef35aa67dbeae',
     'aurora-stage2-guard.service': '693a255c2bedb707e55fb0e7db45ae9d9d87949d',
     'aurora-stage2-guard.timer': '02dfb37c3eb71a9531276a026b25c62ac84ef1cb',
@@ -479,7 +480,7 @@ class Recipes(unittest.TestCase):
         self.assertIn('vercmp "$2" 20261023-4', install)
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgname=update-aura$')
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgver=20261023$')
-        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=23$')
+        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=24$')
         self.assertRegex(PKGBUILD.read_text(), r"(?m)^conflicts=\('asahi-scripts'\)$")
         self.assertRegex(PKGBUILD.read_text(), r"(?m)^replaces=\('asahi-scripts'\)$")
         pkg = PKGBUILD.read_text()
@@ -760,6 +761,33 @@ class UpdateAuraPathSelectionTests(unittest.TestCase):
             res, _ = self.eval_config(lambda _: None, env={'SOURCE': str(src)})
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stdout.splitlines()[:2], [f'{src}/aura.bin', f'{src}/u-boot-nodtb.bin'])
+
+    def test_update_aura_serializes_with_legacy_m1n1_lock(self):
+        script = SCRIPT.read_text()
+        start = script.index('mkdir -p /run/lock\n')
+        end = script.index('mounted=false\n')
+        lock_block = script[start:end]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_dir = Path(tmp) / 'run/lock'
+            probe = lock_block.replace('/run/lock', str(lock_dir)) + 'printf "ACQUIRED\\n"\n'
+            res = subprocess.run(['bash', '-euo', 'pipefail', '-c', probe],
+                                 capture_output=True, text=True, timeout=5)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), 'ACQUIRED')
+
+            for held_name in ('update-aura.lock', 'update-m1n1.lock'):
+                with self.subTest(held=held_name):
+                    held_path = lock_dir / held_name
+                    held_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(held_path, 'wb') as fh:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                        try:
+                            with self.assertRaises(subprocess.TimeoutExpired):
+                                subprocess.run(['bash', '-euo', 'pipefail', '-c', probe],
+                                               capture_output=True, text=True, timeout=0.3)
+                        finally:
+                            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 if __name__ == '__main__':

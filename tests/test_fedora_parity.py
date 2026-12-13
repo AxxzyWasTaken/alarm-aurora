@@ -255,6 +255,16 @@ esac
             with self.assertRaisesRegex(ValueError, 'CONFIG_APPLE_SEP'):
                 validator.validate(shared, resolved, policy)
 
+    def test_mesa_aurora_ships_vulkan_device_select_layer(self):
+        text = (ROOT / 'packages/mesa-aurora/PKGBUILD').read_text()
+        self.assertIn('-Dvulkan-layers=device-select', text)
+        self.assertIn('_tools_options=("${_tools_options[@]/#-Dvulkan-layers=*/-Dvulkan-layers=}")', text)
+        self.assertIn('libVkLayer_MESA_device_select.so', text)
+        self.assertIn('VkLayer_MESA_device_select.json', text)
+        mesa_pkg = text.split('package_mesa-aurora() {', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('vulkan-mesa-implicit-layers=$epoch:$pkgver', mesa_pkg)
+        self.assertIn("'vulkan-mesa-implicit-layers'", mesa_pkg)
+
 
 if __name__ == '__main__':
     unittest.main()

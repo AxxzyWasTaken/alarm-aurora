@@ -23,7 +23,7 @@ class BootSplashTests(unittest.TestCase):
                                 str(BOOT/'90-aurora.conf')], check=True, capture_output=True, text=True).stdout.split()
         self.assertIn('aurora-early-kms', hooks)
         install = (BOOT/'aurora-early-kms.install').read_text()
-        for line in ('add_module appledrm?', 'add_binary bash', 'add_binary udevadm',
+        for line in ("add_module 'appledrm?'", 'add_binary bash', 'add_binary udevadm',
                      'add_file /usr/libexec/aurora/aurora-early-kms',
                      'add_file /usr/lib/aurora/initrd/aurora-early-kms.service /usr/lib/systemd/system/aurora-early-kms.service',
                      'add_symlink /usr/lib/systemd/system/sysinit.target.wants/aurora-early-kms.service ../aurora-early-kms.service'):
@@ -34,19 +34,19 @@ class BootSplashTests(unittest.TestCase):
         self.assertIn('\nBefore=systemd-udev-trigger.service plymouth-start.service\n', unit)
         self.assertIn('\nExecStart=/usr/libexec/aurora/aurora-early-kms\n', unit)
         script = (BOOT/'aurora-early-kms').read_text()
-        self.assertIn('*Capple,display-subsystem*|*Capple,dcp*)', script)
+        self.assertIn('*Capple,*display-subsystem|*Capple,*display-subsystemC*|*Capple,*dcp|*Capple,*dcpC*|*Capple,*dcpext|*Capple,*dcpextC*)', script)
         # appledrm waits for every DCP: an external DCP's Type-C/DP chain comes up with it.
         case_patterns = set()
         for line in script.splitlines():
             stripped = line.strip()
             if stripped.endswith(') ;;'):
                 case_patterns.update(stripped[:-4].split('|'))
-        for pat in ('*Capple,*atcphy*', '*Capple,*-dp-phy*', '*Capple,*-combo-phy*',
-                    '*Capple,*-dptx-phy*', '*Capple,*-display-crossbar*',
-                    '*Capple,*-i2cC*', '*Capple,i2c'):
+        for pat in ('*Capple,*atcphy*', '*Capple,*-dp-phy', '*Capple,*-combo-phy',
+                    '*Capple,*-dptx-phy', '*Capple,*-display-crossbar',
+                    '*Capple,*-i2cC*', '*Capple,i2c', '*Capple,*spmi', '*Capple,*-usb4-acio', '*Capple,*-usb4-nhi'):
             self.assertIn(pat, case_patterns)
-        for module in ('i2c-pasemi-platform', 'phy-apple-atc', 'phy-ti-cd2e22', 'tps6598x'):
-            self.assertIn(f'\n  add_module {module}?\n', install)
+        for module in ('i2c-pasemi-platform', 'phy-apple-atc', 'phy-ti-cd2e22', 'tps6598x', 'spmi-apple-controller', 'sn201202x', 'thunderbolt_apple'):
+            self.assertIn(f"\n  add_module '{module}?'\n", install)
         self.assertIn('"$dev"/supplier:*', script)
         self.assertTrue(script.rstrip().endswith('udevadm trigger --action=add --subsystem-match=drm'))
         # It queues the display ahead of the coldplug but never waits for it.

@@ -1,14 +1,14 @@
 pkgname=aurora-neo-platform-config
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc='Driver-scoped Aurora Neo NetworkManager and trackpad configuration'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/aurora-neo-platform-config'
-_commit=6d816cf53952fffecca9f576dbca6e228ae14c27
+_commit=1b727a47696fe2f5d25e4ccd00ee1e42f9b1b94e
 makedepends=('make')
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-neo-platform-config/tar.gz/$_commit")
-sha256sums=('38cda631f6c0d2d9c9486b0038f812b078f1d33d00117f0ec9e4823a860fe757')
+sha256sums=('c06b315d19019a8fb7613fdb67a0602aad66e4f90060741513234c4d33b28622')
 check() { cd "$pkgname-$_commit"; sh tests/run.sh; }
 package() {
   cd "$pkgname-$_commit"

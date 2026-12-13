@@ -463,7 +463,7 @@ m.Update(root, env).apply()
         self.assertIn('DT ABI generation 2', message)
         self.assertIn('7.1 (generation 0), 7.2 (generation 1)', message)
         self.assertIn("sudo dnf remove '/usr/lib/modules/7.1/vmlinuz' '/usr/lib/modules/7.2/vmlinuz'", message)
-        self.assertIn('sudo update-m1n1', message)
+        self.assertIn('sudo update-aura', message)
         self.assertNotIn('\n', message)
         self.unchanged()
         self.assertTrue((self.root / 'usr/lib/modules/7.1/vmlinuz').exists())
@@ -1920,7 +1920,7 @@ class KernelTransactionTests(unittest.TestCase):
         self.candidate = self.target.with_name('boot.bin.next')
         self.receipt = self.target.with_name('boot.bin.next.json')
         self.attempts = self.root / 'var/lib/aurora-stage2/attempts'
-        self.record = self.root / 'run/update-m1n1/transaction'
+        self.record = self.root / 'run/update-aura/transaction'
         self.trees = {}
         for cells, version in enumerate((self.OLDER, self.DEFAULT, self.LOCAL), start=2):
             self.install(version, cells)
@@ -2522,6 +2522,55 @@ class TrialRetryTests(unittest.TestCase):
         with self.assertRaisesRegex(bootchain.Refused, 'spent trial is for kernel 7.3, not 7.4'):
             self.retry()
         self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
+
+    def test_prefers_aurora_boot_and_aura_conf_with_legacy_fallbacks(self):
+        self.kernel('7.3', 2)
+        self.put('/etc/m1n1.conf', b'display=1280x800\n')
+        # Legacy-only fallback when /usr/lib/aurora-boot and /etc/aura.conf are absent.
+        _, _, _, legacy_payload = bootchain.Update(self.root, self.env).plan()
+        self.assertTrue(legacy_payload.startswith(b'AURA'))
+        self.assertIn(b'display=1280x800\n', legacy_payload)
+
+        # Empty /usr/lib/aurora-boot files still fall back to legacy paths.
+        self.put('/usr/lib/aurora-boot/aura.bin', b'')
+        self.put('/usr/lib/aurora-boot/u-boot-nodtb.bin', b'')
+        _, _, _, fallback_payload = bootchain.Update(self.root, self.env).plan()
+        self.assertEqual(fallback_payload, legacy_payload)
+
+        # Populated /usr/lib/aurora-boot and /etc/aura.conf take precedence.
+        self.put('/usr/lib/aurora-boot/aura.bin', b'AURA-NEW')
+        self.put('/usr/lib/aurora-boot/u-boot-nodtb.bin', b'UBOOT-NEW')
+        self.put('/etc/aura.conf', b'display=1920x1080\n')
+        _, _, _, new_payload = bootchain.Update(self.root, self.env).plan()
+        self.assertTrue(new_payload.startswith(b'AURA-NEW'))
+        self.assertIn(b'display=1920x1080\n', new_payload)
+        self.assertNotIn(b'display=1280x800\n', new_payload)
+        self.assertIn(gzip.compress(b'UBOOT-NEW', mtime=0), new_payload)
+
+        # An empty /etc/aura.conf overrides /etc/m1n1.conf rather than resurrecting it.
+        self.put('/etc/aura.conf', b'')
+        _, _, _, empty_cfg_payload = bootchain.Update(self.root, self.env).plan()
+        self.assertNotIn(b'display=1280x800\n', empty_cfg_payload)
+
+        # Explicit AURA overrides M1N1.
+        self.put('/custom/aura.bin', b'AURA-CUSTOM')
+        _, _, _, custom_payload = bootchain.Update(
+            self.root, dict(self.env, M1N1='/usr/lib64/m1n1/m1n1.bin', AURA='/custom/aura.bin')).plan()
+        self.assertTrue(custom_payload.startswith(b'AURA-CUSTOM'))
+
+    def test_inflight_legacy_transaction_record_is_migrated_and_cleaned(self):
+        self.kernel('7.3', 2)
+        self.put('/proc/4242/stat', b'4242 (dnf) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 999\n')
+        self.put(f'/proc/{os.getpid()}/stat', f'{os.getpid()} (python3) R 4242 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1000\n'.encode())
+        legacy = self.root / 'run/update-m1n1/transaction'
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.write_text(json.dumps({'pid': 4242, 'start': '999', 'deferred': []}) + '\n')
+        u = bootchain.Update(self.root, dict(self.env, AURORA_KERNEL_ACTION='remove', AURORA_KERNEL_VERSION='7.3'))
+        self.assertTrue(u.defer_remove())
+        self.assertFalse(legacy.exists())
+        self.assertTrue((self.root / 'run/update-aura/transaction').exists())
+        self.assertTrue(bootchain.Update(self.root, self.env).end_transaction())
+        self.assertFalse((self.root / 'run/update-aura/transaction').exists())
 
 
 if __name__ == '__main__':

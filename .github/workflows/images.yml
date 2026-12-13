@@ -48,6 +48,11 @@ jobs:
             --output out/edge-snapshot \
             --work "$RUNNER_TEMP/edge-base"
           echo "AURORA_EDGE_SOURCES=/src/out/edge-snapshot/edge-sources.json" >> "$GITHUB_ENV"
+      - name: Reuse the signed ALARM root archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cache/base
+          key: alarm-base-v1-${{ hashFiles('images/base.json', 'keys/archlinuxarm-build-system.asc') }}
       - name: Build and seal the distribution image
         env:
           PROFILE: ${{ inputs.profile }}

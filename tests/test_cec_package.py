@@ -19,10 +19,8 @@ class CecPackageTests(unittest.TestCase):
         self.assertIn('python3 -m unittest tests.test_cec', recipe)
         self.assertIn('install-cec', recipe)
         self.assertIn('enable aurora-cec-sleep.service', recipe)
-        self.assertIn('0001-cec-mixed-adapters.patch', recipe)
-        self.assertIn('prepare()', recipe)
-        patch = (PACKAGE / '0001-cec-mixed-adapters.patch').read_text()
-        self.assertIn('test_mixed_apple_then_usb_selects_builtin', patch)
+        self.assertNotIn('0001-cec-mixed-adapters.patch', recipe)
+        self.assertFalse((PACKAGE / '0001-cec-mixed-adapters.patch').exists())
 
     def test_install_script_presets_and_disables_sleep_unit(self):
         script = (PACKAGE / 'aurora-cec.install').read_text()

@@ -145,6 +145,14 @@ if base is not None:
         raise ValueError(f"synced [aurora] database {actual} differs from Edge base {base['database_sha256']}")
 PY
 fi
+# On a fresh install pacman picks the exact xorg-xwayland name in Extra
+# before Aurora's provider. Older snapshots predate the Aurora package.
+if [[ $profile != arch-minimal ]]; then
+  aurora_packages=$(chroot "$mountroot" pacman -Slq aurora)
+  if grep -Fxq xorg-xwayland-aurora <<< "$aurora_packages"; then
+    packages+=(aurora/xorg-xwayland-aurora)
+  fi
+fi
 chroot "$mountroot" pacman -Sup --noconfirm --needed "${packages[@]}" >/dev/null
 attempt=1
 until chroot "$mountroot" pacman -Suw --noconfirm --needed "${packages[@]}"; do
@@ -186,6 +194,11 @@ done
 for branch in 25.08 26.08; do
   chroot "$mountroot" flatpak info --system "org.freedesktop.Platform.GL.aurora/aarch64/$branch"
 done
+# Check activation too. Installed refs alone do not affect app library lookup.
+grep -Fxq 'LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/mesa:/app/lib' \
+  "$mountroot/var/lib/flatpak/overrides/global"
+grep -Fxq 'LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:/usr/lib/aarch64-linux-gnu/GL/lib/dri' \
+  "$mountroot/var/lib/flatpak/overrides/global"
 # Stock upower is gone; upower-aurora (which provides upower) replaced it.
 refute installed "$mountroot" upower
 chroot "$mountroot" userdel -r alarm

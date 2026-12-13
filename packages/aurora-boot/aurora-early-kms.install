@@ -4,25 +4,27 @@
 # root is ready long before udev reaches the display, so appledrm used to
 # load only on the real root and the splash came late.
 build() {
-  add_module appledrm?
-  add_module mux-apple-display-crossbar?
+  add_module 'appledrm?'
+  add_module 'mux-apple-display-crossbar?'
   # The external DCPs' Type-C chain: without it appledrm (which waits for
   # every DCP) registers only on the real root, and the panel is black from
   # the internal DCP's start until then.
-  add_module i2c-pasemi-platform?
-  add_module phy-apple-atc?
-  add_module phy-ti-cd2e22?
-  add_module tps6598x?
-  add_module sn201202x?
+  add_module 'i2c-pasemi-platform?'
+  add_module 'phy-apple-atc?'
+  add_module 'phy-ti-cd2e22?'
+  add_module 'tps6598x?'
+  add_module 'spmi-apple-controller?'
+  add_module 'sn201202x?'
+  add_module 'thunderbolt_apple?'
   # T6041's and T6050's Type-C / DP PHYs (the external DCPs' dp-phy suppliers)
   # and the HDMI LPDPTX PHY. The image builder's autodetect runs on another
   # machine, so without them a fresh install starts appledrm only from the real
   # root; when the initramfs takes longer than the deferred probe timeout (the
   # first boot's in-place encryption, a passphrase typed late), every DCP
   # gives up and the boot has no display at all.
-  add_module phy-apple-t6040-usb2?
-  add_module atc-t6050-dp?
-  add_module phy-apple-dptx?
+  add_module 'phy-apple-t6040-usb2?'
+  add_module 'atc-t6050-dp?'
+  add_module 'phy-apple-dptx?'
   add_binary bash
   add_binary udevadm
   add_file /usr/libexec/aurora/aurora-early-kms

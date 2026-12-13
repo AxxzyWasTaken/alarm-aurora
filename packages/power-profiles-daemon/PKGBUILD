@@ -1,14 +1,14 @@
 # Maintainer: Antonio Rojas <arojas@archlinux.org>
 # Contributor: tinywrkb <tinywrkb@gmail.com>
 
-# Arch's power-profiles-daemon recipe (0.30-1) for aarch64 with one patch:
-# when ACPI's /sys/firmware/acpi/platform_profile is missing (a device tree
+# Arch's power-profiles-daemon recipe (0.30-1) for aarch64 with two patches.
+# When ACPI's /sys/firmware/acpi/platform_profile is missing (a device tree
 # boot, as on Apple silicon), drive the first /sys/class/platform-profile
-# device instead. pkgrel 1.1 sorts above ALARM's 1 and [aurora] precedes
-# [extra] in pacman.conf. Drop the patch when upstream carries it.
+# device instead. Use its low-power and balanced choices even if it has
+# no performance mode. pkgrel 1.2 sorts above ALARM's 1.
 pkgname=power-profiles-daemon
 pkgver=0.30
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc='Makes power profiles handling available over D-Bus'
 url='https://gitlab.freedesktop.org/upower/power-profiles-daemon'
 license=(GPL-3.0-only)
@@ -31,13 +31,16 @@ checkdepends=(python-dbusmock
               python-mccabe
               umockdev)
 source=(git+https://gitlab.freedesktop.org/upower/$pkgname#tag=$pkgver
-        0001-platform-profile-use-the-class-interface-without-acpi.patch)
+        0001-platform-profile-use-the-class-interface-without-acpi.patch
+        0002-platform-profile-allow-low-power-without-performance.patch)
 sha256sums=('e955e833b01cbff9b5b00349592239e58c559d717eb49f3371f42932676e7a40'
-            '842379703120553f6dc3c36a2bfff303347d6c154418469fb900d40e87c31251')
+            '842379703120553f6dc3c36a2bfff303347d6c154418469fb900d40e87c31251'
+            '17a16f8e46341ab815223744dcd383e621488eadec198532f4da58c23981e645')
 
 prepare() {
   cd $pkgname
   patch -p1 < ../0001-platform-profile-use-the-class-interface-without-acpi.patch
+  patch -p1 < ../0002-platform-profile-allow-low-power-without-performance.patch
 }
 
 build() {

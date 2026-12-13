@@ -23,6 +23,11 @@ class PayloadValidationTests(unittest.TestCase):
         for name in ('libvulkan_asahi.so', 'libvulkan_lvp.so', 'libEGL_mesa.so.0',
                      'libGLX_mesa.so.0', 'libLLVM.so.22.1'):
             self.write('lib/' + name, elf + f' Mesa (git-{COMMIT[:10]}), Borealis'.encode())
+        (self.root / 'lib/mesa').mkdir()
+        for name in ('libgbm.so.1', 'libgallium-27.so'):
+            self.write('lib/' + name, elf)
+        for name in ('libEGL_mesa.so.0', 'libGLX_mesa.so.0', 'libgbm.so.1', 'libgallium-27.so'):
+            (self.root / 'lib/mesa' / name).symlink_to('../' + name)
         for name in ('aurora', 'asahi', 'zink', 'swrast'):
             self.write('lib/dri/' + name + '_dri.so', elf)
         for path, lib in (('vulkan/icd.d/asahi_icd.aarch64.json', 'libvulkan_asahi.so'),
@@ -35,6 +40,16 @@ class PayloadValidationTests(unittest.TestCase):
         path = self.root / path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(value.encode() if isinstance(value, str) else value)
+
+    def test_priority_cannot_override_unrelated_libraries(self):
+        (self.root / 'lib/mesa/libLLVM.so.22.1').symlink_to('../libLLVM.so.22.1')
+        with self.assertRaisesRegex(ValueError, 'priority'):
+            validator.validate_payload(self.root, COMMIT)
+
+    def test_missing_priority_link_rejects_stale_repository(self):
+        (self.root / 'lib/mesa/libGLX_mesa.so.0').unlink()
+        with self.assertRaisesRegex(ValueError, 'priority'):
+            validator.validate_payload(self.root, COMMIT)
 
     def test_complete_payload(self):
         validator.validate_payload(self.root, COMMIT)
@@ -122,7 +137,7 @@ class RepositoryValidationTests(PayloadValidationTests):
         self.addCleanup(shutil.rmtree, self.repo)
         for branch in validator.BRANCHES:
             tree = self.repo / branch
-            shutil.copytree(self.root, tree / 'files')
+            shutil.copytree(self.root, tree / 'files', symlinks=True)
             (tree / 'metadata').write_text(
                 f'[Runtime]\nname={validator.ID}\n'
                 f'[ExtensionOf]\nref=runtime/org.freedesktop.Platform/aarch64/{branch}\npriority=10\n')
@@ -130,7 +145,7 @@ class RepositoryValidationTests(PayloadValidationTests):
 
     def validate_repo(self):
         def checkout(ref, tree):
-            shutil.copytree(self.repo / ref.rsplit('/', 1)[1], tree)
+            shutil.copytree(self.repo / ref.rsplit('/', 1)[1], tree, symlinks=True)
         validator.validate(self.repo, COMMIT, checkout)
 
     def test_both_complete_branches(self):

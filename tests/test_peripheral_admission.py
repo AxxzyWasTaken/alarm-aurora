@@ -117,6 +117,38 @@ class PeripheralAdmissionTests(unittest.TestCase):
             self.assertEqual(calls, ['dockchannel-hid', 'aop'])
             self.assertIn(b'required firmware is missing: ' + MT7932_FIRMWARE[0].encode(), stderr)
 
+    def test_neo_admits_27_2_and_stable_bt_firmware_names(self):
+        base = [
+            f for f in MT7932_FIRMWARE
+            if not f.startswith(('mediatek/MT7932B0_', 'mediatek/MT7932B1_', 'mediatek/MT7932_PTB_'))
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.neo(root)
+            self.firmware(
+                root, 'apple/tpmtfw-j700.bin', 'apple/j700-aop-als-cal.bin', *base,
+                'mediatek/MT7932B0_OS_TypeB_0.1.44.0_241001003711.bin',
+                'mediatek/MT7932B1_OS_TypeB_2.0.177.0_260706180356.bin',
+                'mediatek/MT7932_PTB_IzubaA_0.1.0.0_20251021141303.ptx',
+            )
+            calls, stderr = self.admit(root, NEO, bluetooth=True)
+            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
+
+            (root / 'firmware/mediatek/MT7932B1_OS_TypeB_2.0.177.0_260706180356.bin').unlink()
+            calls, stderr = self.admit(root, NEO, bluetooth=True)
+            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertIn(b'required firmware is missing: mediatek/mt7932/bt-b1.bin', stderr)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.neo(root)
+            self.firmware(
+                root, 'apple/tpmtfw-j700.bin', 'apple/j700-aop-als-cal.bin', *base,
+                'mediatek/mt7932/bt-b0.bin', 'mediatek/mt7932/bt-b1.bin', 'mediatek/mt7932/bt-ptb.ptx',
+            )
+            calls, stderr = self.admit(root, NEO, bluetooth=True)
+            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
+
     def test_selection_follows_the_device_tree_not_the_board(self):
         # The same board name with a Broadcom radio and an ALS that names no
         # calibration file: aop loads and the MT7932 drivers stay out.
@@ -233,6 +265,8 @@ class PeripheralAdmissionTests(unittest.TestCase):
         self.assertIn("'aurora-firmware.hook'", pkgbuild)
         self.assertIn('install -Dm644 aurora-firmware.hook "$pkgdir/usr/share/libalpm/hooks/95-aurora-firmware.hook"',
                       pkgbuild)
+        self.assertRegex(pkgbuild, r"(?m)^conflicts=\('asahi-fwextract' 'aurora-fwextract'\)$")
+        self.assertRegex(pkgbuild, r"(?m)^replaces=\('asahi-fwextract' 'aurora-fwextract'\)$")
 
     def test_failed_firmware_handoff_still_admits_input(self):
         with tempfile.TemporaryDirectory() as temporary:

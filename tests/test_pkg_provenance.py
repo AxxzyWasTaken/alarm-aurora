@@ -305,20 +305,26 @@ class CollectPlanGcpTests(unittest.TestCase):
 
 
 class WorkflowGcpWiringTests(unittest.TestCase):
-    def test_packages_workflow_and_gcp_script_wiring(self):
+    def test_namespace_builds_use_signed_root_and_require_exact_assignment(self):
         workflow = (ROOT / '.github/workflows/packages.yml').read_text()
-        self.assertIn("vars.AURORA_ALARM_GCP_ARM64 == 'on'", workflow)
-        self.assertIn("github.repository == 'aurora-silicon/alarm-aurora'", workflow)
-        self.assertIn("github.ref == 'refs/heads/main'", workflow)
-        self.assertIn("github.event_name != 'pull_request'", workflow)
-        self.assertIn('aurora-gcp-arm64', workflow)
-        self.assertIn('.github/ci/build-alarm-on-gcp.sh', workflow)
-        script = ROOT / '.github/ci/build-alarm-on-gcp.sh'
-        self.assertTrue(script.is_file())
-        subprocess.run(['bash', '-n', str(script)], check=True)
-        text = script.read_text()
-        self.assertIn('Host.Security.Rootless', text)
-        self.assertIn('[[ $package == linux-aurora ]] || exit 2', text)
+        self.assertNotIn('aurora-gcp-arm64', workflow)
+        self.assertNotIn('runner.environment', workflow)
+        self.assertIn('namespace-profile-linux-arm64-8x16', workflow)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", workflow)
+        self.assertIn('bash scripts/ci-build-package', workflow)
+        self.assertIn('cache/base', workflow)
+
+        def verify(**kwargs):
+            return pkg_provenance.gcp_build_invocations(_run_meta(), REPO, 'linux-aurora', **kwargs)
+
+        managed = _gcp_job('linux-aurora') | {
+            'runner_group_name': 'Default', 'runner_group_id': 1, 'runner_name': 'nsc-runner-example',
+            'labels': ['namespace-profile-linux-arm64-8x16'],
+        }
+        self.assertTrue(verify(jobs=[managed]))
+        for delta in ({'labels': ['self-hosted']}, {'runner_group_id': 2}, {'runner_group_name': 'other'},
+                      {'runner_name': 'unrecognized'}, {'conclusion': 'failure'}, {'run_id': 0}):
+            self.assertFalse(verify(jobs=[managed | delta]))
 
 
 if __name__ == '__main__':

@@ -2,9 +2,11 @@
 """Check a finished mesa-aurora-fex-guest payload without running guest code."""
 import argparse
 import json
+import os
 from pathlib import Path, PurePosixPath
 import stat
 import struct
+import subprocess
 import sys
 
 LAYER = 'usr/share/guestos/aurora-fex-mesa-layer'
@@ -136,6 +138,62 @@ def check_icd(payload, arch, libdir, elf_class, machine):
     payload.elf(expected, elf_class, machine)
 
 
+# The Arch FEX root predates Expat 2.9. Checking ELF class or just loading
+# the Asahi ICD misses the Gallium import shared by EGL and GLX.
+NEW_EXPAT_IMPORTS = {'XML_GetCurrentByteIndex64', 'XML_GetCurrentLineNumber64',
+                     'XML_GetCurrentColumnNumber64'}
+
+
+def check_imports(payload, libdir):
+    seen = set()
+    errors = []
+    directory = payload.path(f'usr/{libdir}')
+    provider_name = f'usr/{libdir}/libdisplay-info.so.3'
+    provider = payload.file(provider_name)
+    required = set()
+    exported = set()
+    for entry in sorted(directory.rglob('*.so*')):
+        name = f'usr/{libdir}/{entry.relative_to(directory)}'
+        path = payload.file(name)
+        if path in seen:
+            continue
+        seen.add(path)
+        result = subprocess.run(['readelf', '--wide', '--dynamic', '--dyn-syms', str(path)],
+                                env={**os.environ, 'LC_ALL': 'C'}, capture_output=True)
+        if result.returncode or not result.stdout.strip():
+            raise ValueError(f'{name}: cannot inspect dynamic imports with readelf')
+        imports = set()
+        lines = result.stdout.decode('utf-8', 'replace').splitlines()
+        if path == provider and not any('(SONAME)' in line and '[libdisplay-info.so.3]' in line
+                                        for line in lines):
+            errors.append(f'{provider_name}: expected SONAME libdisplay-info.so.3')
+        for line in lines:
+            if '(NEEDED)' in line:
+                needed = line.partition('[')[2].partition(']')[0]
+                if ((needed == 'libdisplay-info.so' or needed.startswith('libdisplay-info.so.'))
+                        and needed != 'libdisplay-info.so.3'):
+                    errors.append(f'{name}: unsupported libdisplay-info dependency: {line.strip()}')
+            fields = line.split()
+            if len(fields) < 8:
+                continue
+            symbol = fields[7].split('@')[0]
+            if fields[6] == 'UND':
+                imports.add(symbol)
+                if fields[4] == 'GLOBAL' and symbol.startswith('di_'):
+                    required.add(symbol)
+            elif (path == provider and fields[4] in ('GLOBAL', 'WEAK')
+                  and fields[5] in ('DEFAULT', 'PROTECTED')):
+                exported.add(symbol)
+        missing = sorted(imports & NEW_EXPAT_IMPORTS)
+        if missing:
+            errors.append(f"{name}: guest Expat lacks {', '.join(missing)}")
+    # A same-class ELF at the expected path can still lack required entry points.
+    if required - exported:
+        errors.append(f"{provider_name}: missing exports {', '.join(sorted(required - exported))}")
+    if errors:
+        raise ValueError('\n'.join(errors))
+
+
 def validate_payload(root):
     """Return all independent failures in a finished layer (empty means pass)."""
     payload = Payload(root)
@@ -165,6 +223,7 @@ def validate_payload(root):
                 payload.elf(f'usr/{libdir}/{library.name}', elf_class, machine)
 
         check(gallium)
+        check(check_imports, libdir)
     return errors
 
 
@@ -189,7 +248,7 @@ def main(argv=None):
         for error in errors:
             print(f'FEX guest payload: {error}', file=sys.stderr)
         return 1
-    print('FEX guest payload: OK (Arch x86_64 usr/lib and i686 usr/lib32; final provider, ICDs and required ELF headers)')
+    print('FEX guest payload: OK (Arch x86_64 usr/lib and i686 usr/lib32; provider, ICDs, ELF headers, display-info exports and Expat imports)')
     return 0
 
 
