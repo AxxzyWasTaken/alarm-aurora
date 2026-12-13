@@ -34,16 +34,16 @@ class BootSplashTests(unittest.TestCase):
         self.assertIn('\nBefore=systemd-udev-trigger.service plymouth-start.service\n', unit)
         self.assertIn('\nExecStart=/usr/libexec/aurora/aurora-early-kms\n', unit)
         script = (BOOT/'aurora-early-kms').read_text()
-        self.assertIn('*Capple,*display-subsystem*|*Capple,*dcp*)', script)
+        self.assertIn('*Capple,*display-subsystem|*Capple,*display-subsystemC*|*Capple,*dcp|*Capple,*dcpC*|*Capple,*dcpext|*Capple,*dcpextC*)', script)
         # appledrm waits for every DCP: an external DCP's Type-C/DP chain comes up with it.
         case_patterns = set()
         for line in script.splitlines():
             stripped = line.strip()
             if stripped.endswith(') ;;'):
                 case_patterns.update(stripped[:-4].split('|'))
-        for pat in ('*Capple,*atcphy*', '*Capple,*-dp-phy*', '*Capple,*-combo-phy*',
-                    '*Capple,*-dptx-phy*', '*Capple,*-display-crossbar*',
-                    '*Capple,*-i2cC*', '*Capple,i2c', '*Capple,*spmi*', '*Capple,*-usb4-acio*', '*Capple,*-usb4-nhi*'):
+        for pat in ('*Capple,*atcphy*', '*Capple,*-dp-phy', '*Capple,*-combo-phy',
+                    '*Capple,*-dptx-phy', '*Capple,*-display-crossbar',
+                    '*Capple,*-i2cC*', '*Capple,i2c', '*Capple,*spmi', '*Capple,*-usb4-acio', '*Capple,*-usb4-nhi'):
             self.assertIn(pat, case_patterns)
         for module in ('i2c-pasemi-platform', 'phy-apple-atc', 'phy-ti-cd2e22', 'tps6598x', 'spmi-apple-controller', 'sn201202x', 'thunderbolt_apple'):
             self.assertIn(f'\n  add_module {module}?\n', install)
