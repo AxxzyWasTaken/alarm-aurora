@@ -25,6 +25,9 @@ FILES = (
     'aurora-gnome-topbar-enable.service',
     '60-aurora-topbar-gdm.dconf',
     '60-aurora-topbar-gdm.locks',
+    'aurora-gdm-monitors-sync',
+    '60-aurora-gdm-monitors-sync-gdm.conf',
+    '60-aurora-gdm-monitors-sync-user.conf',
 )
 
 
