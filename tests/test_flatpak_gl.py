@@ -382,5 +382,11 @@ class FlatpakGlHelperTests(unittest.TestCase):
         self.assert_success('status')
 
 
+    def test_ci_container_checks_aurora_priority_overrides(self):
+        script = (ROOT / 'scripts/ci-build-alarm-container').read_text()
+        self.assertIn("LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/mesa:/app/lib", script)
+        self.assertIn("LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:/usr/lib/aarch64-linux-gnu/GL/lib/dri", script)
+
+
 if __name__ == '__main__':
     unittest.main()

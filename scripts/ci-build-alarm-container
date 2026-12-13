@@ -54,7 +54,8 @@ if [[ $package == aurora-flatpak-gl ]]; then
   overrides=/var/lib/flatpak/overrides/global
   grep -F 'VK_DRIVER_FILES=/usr/lib/aarch64-linux-gnu/GL/vulkan/icd.d/' "$overrides"
   grep -F '__EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib/aarch64-linux-gnu/GL/glvnd/egl_vendor.d/50_mesa.json' "$overrides"
-  grep -F 'LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/lib/dri' "$overrides"
+  grep -F 'LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/mesa:/app/lib' "$overrides"
+  grep -F 'LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:/usr/lib/aarch64-linux-gnu/GL/lib/dri' "$overrides"
   env -u FLATPAK_GL_DRIVERS bash -c 'source "$1"; [[ $FLATPAK_GL_DRIVERS == aurora:default:host ]]' \
     profile "$glroot/etc/profile.d/aurora-flatpak-gl.sh"
   env FLATPAK_GL_DRIVERS=host bash -c 'source "$1"; [[ $FLATPAK_GL_DRIVERS == host ]]' \
