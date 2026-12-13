@@ -13,7 +13,9 @@ build() {
   add_module phy-apple-atc?
   add_module phy-ti-cd2e22?
   add_module tps6598x?
+  add_module spmi-apple-controller?
   add_module sn201202x?
+  add_module thunderbolt_apple?
   # T6041's and T6050's Type-C / DP PHYs (the external DCPs' dp-phy suppliers)
   # and the HDMI LPDPTX PHY. The image builder's autodetect runs on another
   # machine, so without them a fresh install starts appledrm only from the real

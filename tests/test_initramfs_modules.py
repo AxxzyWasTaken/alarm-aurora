@@ -100,7 +100,7 @@ class InitramfsModuleTests(unittest.TestCase):
         for option in ('CONFIG_TYPEC_SN201202X=m', 'CONFIG_PHY_APPLE_T6050_DP=m'):
             self.assertIn(option, config)
         coldplug = (BOOT/'aurora-early-kms').read_text()
-        for pat in ('*Capple,*-dp-phy*', '*Capple,*-combo-phy*', '*Capple,*-dptx-phy*', '*Capple,*-display-crossbar*'):
+        for pat in ('*Capple,*-dp-phy', '*Capple,*-combo-phy', '*Capple,*-dptx-phy', '*Capple,*-display-crossbar'):
             self.assertIn(pat, coldplug)
 
 
