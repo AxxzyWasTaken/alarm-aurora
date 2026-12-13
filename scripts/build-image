@@ -194,6 +194,11 @@ done
 for branch in 25.08 26.08; do
   chroot "$mountroot" flatpak info --system "org.freedesktop.Platform.GL.aurora/aarch64/$branch"
 done
+# Check activation too. Installed refs alone do not affect app library lookup.
+grep -Fxq 'LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/mesa:/app/lib' \
+  "$mountroot/var/lib/flatpak/overrides/global"
+grep -Fxq 'LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:/usr/lib/aarch64-linux-gnu/GL/lib/dri' \
+  "$mountroot/var/lib/flatpak/overrides/global"
 # Stock upower is gone; upower-aurora (which provides upower) replaced it.
 refute installed "$mountroot" upower
 chroot "$mountroot" userdel -r alarm
