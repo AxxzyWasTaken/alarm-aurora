@@ -9,7 +9,7 @@ pkgname=(
   libinput-tools
 )
 pkgver=1.32.0
-pkgrel=2.3
+pkgrel=2.4
 pkgdesc="Input device management and event handling library"
 url="https://wayland.freedesktop.org/libinput/doc/latest/"
 arch=(aarch64)
@@ -46,6 +46,7 @@ source=(
   0001-apple-landing.patch
   0002-apple-typing.patch
   0003-apple-resting-contacts.patch
+  0004-apple-contact-recovery.patch
   test-apple-landing.c
 )
 sha256sums=(
@@ -53,13 +54,15 @@ sha256sums=(
   '04d64d49efcfbb015e5355f4363435aa842a3f68bfab18e242ae0112e27c6df1'
   'fa28561166380123191e9a0749b08ed11f88d918963a7684d0e9f0d7e53ddf60'
   'dbc9d7d551c6ebb035f02e9fbc31145d89155fefc48b6c5565dfeacad4d3563f'
-  '0c3b5ed8f1112cc4cd49ab445b8c0fdeaf19b403a4db6cf346706f966ae15b24'
+  'daf465c81a3528f83c4a098e6fb7089abc8340b52cf06f060c78d33eceeebf64'
+  '36aa55013f26459ff62dc8617e27ab568981860fe180df691b9e8a2a32488eb2'
 )
 
 prepare() {
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0001-apple-landing.patch
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0002-apple-typing.patch
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0003-apple-resting-contacts.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0004-apple-contact-recovery.patch
 }
 
 build() {

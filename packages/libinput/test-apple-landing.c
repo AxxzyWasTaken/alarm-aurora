@@ -41,7 +41,7 @@ int main(void)
 	/* Reject jitter, a single jump, slow drift and direction reversals. */
 	struct apple_typing t;
 #define stroke(start, us, x, width, touch, palm) \
-	apple_typing_stroke(&t, start, us, x, 10, width, touch, palm)
+	apple_typing_stroke(&t, start, us, x, 10, width, touch, palm, true)
 	assert(!stroke(true, 0, 0, 0, 200, false));
 	assert(!stroke(false, 8000, 5, 0, 200, false));
 	assert(!stroke(false, 16000, 5.1, 0, 200, false));
@@ -54,7 +54,7 @@ int main(void)
 	assert(!stroke(false, 396000, 10, 0, 200, false));
 	assert(!stroke(false, 404000, 12, 0, 200, false));
 
-	/* Size or tool evidence survives narrowing, until slot reuse. */
+	/* A rolling hand stays guarded throughout active typing. */
 	for (int i = 0; i < 3; i++) {
 		assert(!stroke(true, 0, 0, 0, 200, false));
 		assert(!stroke(false, 8000, 1, i == 0 ? 2040 : 0,
@@ -67,5 +67,22 @@ int main(void)
 	assert(!stroke(false, 8000, 1, 0, 200, false));
 	assert(!stroke(false, 16000, 2, 0, 200, false));
 	assert(stroke(false, 24000, 2.5, 0, 200, false));
+	/* Tool width alone requires stronger evidence during typing. */
+	assert(!stroke(true, 0, 0, 2220, 200, false));
+	for (int i = 1; i < 5; i++)
+		assert(!stroke(false, i * 8000, i, 2220, 200, false));
+	assert(stroke(false, 40000, 5, 2220, 200, false));
+
+	/* A broad patch can recover slowly after the timeout. A real
+	 * palm cannot. No movement from the typing interval carries over. */
+	for (int palm = 0; palm <= 1; palm++) {
+		assert(!stroke(true, 0, 0, 0, 1400, palm));
+		for (int i = 1; i <= 6; i++)
+			assert(!stroke(false, i * 8000, i, 0, 1400, false));
+		for (int i = 0; i <= 5; i++)
+			assert(apple_typing_stroke(&t, false, 500000 + i * 90000,
+						   6 + 0.5 * i, 10, 0, 1400, false,
+						   false) == (!palm && i == 5));
+	}
 #undef stroke
 }
