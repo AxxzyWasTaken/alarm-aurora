@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pkg_provenance  # noqa: E402
 
-SHARED = ('.github/workflows/packages.yml', '.github/ci/build-alarm-on-gcp.sh',
+SHARED = ('.github/workflows/packages.yml',
           'scripts/ci-build-package', 'scripts/ci-build-flatpak-gl-x86_64',
           'scripts/ci-build-alarm-container',
           'scripts/fetch-base.py', 'images/base.json', 'keys/archlinuxarm-build-system.asc')
