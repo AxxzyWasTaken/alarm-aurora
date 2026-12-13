@@ -6,7 +6,7 @@ arch=('any')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/alsa-ucm-conf-asahi'
 license=('BSD-3-Clause')
-_commit=aae9ee77ad7100cca7470c89f35f26c4a46eb206
+_commit=8a44b54f2c10495f3b123d741dfc54e75dfd950f
 makedepends=('git')
 depends=('alsa-ucm-conf')
 provides=("alsa-ucm-conf-asahi=$pkgver" "alsa-ucm-conf-asahi-aurora=$pkgver")
