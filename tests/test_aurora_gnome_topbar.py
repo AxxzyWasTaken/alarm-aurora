@@ -68,6 +68,7 @@ class AuroraGnomeTopbarTests(unittest.TestCase):
             state.write_text(json.dumps({
                 'enabled-extensions': '@as []',
                 'disabled-extensions': '@as []',
+                'disable-user-extensions': 'true',
                 'sets': [],
             }))
             fake = bin_dir / 'gsettings'
@@ -92,7 +93,7 @@ class AuroraGnomeTopbarTests(unittest.TestCase):
             res = subprocess.run([sys.executable, str(helper)], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             d = json.loads(state.read_text())
-            self.assertEqual(d['sets'], [['enabled-extensions', "['aurora-topbar@aurorasilicon.org']"]])
+            self.assertEqual(d['sets'], [['disable-user-extensions', 'false'], ['enabled-extensions', "['aurora-topbar@aurorasilicon.org']"]])
             self.assertTrue((cfg / 'aurora-topbar-enabled').exists())
 
 
