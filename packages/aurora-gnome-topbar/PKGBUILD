@@ -1,6 +1,6 @@
 pkgname=aurora-gnome-topbar
-pkgver=44.71
-pkgrel=2
+pkgver=44.72
+pkgrel=1
 pkgdesc='Split GNOME top bar around Apple silicon display cutouts'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -20,8 +20,8 @@ source=(aurora-topbar-extension.js
         aurora-gdm-monitors-sync
         60-aurora-gdm-monitors-sync-gdm.conf
         60-aurora-gdm-monitors-sync-user.conf)
-sha256sums=('08c309f33c36e2b520cdffd33d6ac50b73d97ab2f0bee0c106c564dc30048964'
-            'c20d3c264a984f20e52d94e99568102ab96891a4de3768f8d6d7195d93559de9'
+sha256sums=('8a4e7e7365b34860d653550a67b8e543a1fe19a93a3e10296db8815efcee1611'
+            '56cc0a7e1e6c4369a9ff7d229bebfc20d6a08cef33dee08e5ea5a1b89690c624'
             'e4bf815216fac14e5c02c0762ecd61d3431faeb357b63280897cc2243a39e08b'
             '10e26a6dddd2e0db650dea59eeb962bce282e7a01352775757d72e5b1d56e683'
             'd650cf52eae1fbdad5ad6545ef0cd3f57fc9cda15b94cb505054c187875ef876'
