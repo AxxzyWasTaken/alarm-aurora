@@ -62,14 +62,20 @@ def gcp_build_invocations(metadata, repository, package, *, jobs=None, api=None,
         if job.get('name') == job_name and job.get('run_id') == run
         and (not staging or job.get('run_attempt') == metadata['run_attempt'])
         and job.get('status') == 'completed' and job.get('conclusion') == 'success'
-        and job.get('runner_group_name') == GCP_LABEL and GCP_LABEL in (job.get('labels') or ())
+        # Keep the existing receipt schema for carried snapshots. A new
+        # profile must match GitHub's exact assignment as well as the job.
+        and ((job.get('runner_group_name') == GCP_LABEL and GCP_LABEL in (job.get('labels') or ()))
+             or (not staging
+                 and job.get('runner_group_name') == 'Default' and job.get('runner_group_id') == 1
+                 and job.get('labels') == ['namespace-profile-linux-arm64-8x16']
+                 and (job.get('runner_name') or '').startswith('nsc-runner-')))
         and type(job.get('run_attempt')) is int and job['run_attempt'] > 0
         and type(job.get('id')) is int and job['id'] > 0
     }
 
 
 def verify_package(path, repository, commit, gcp_invocations=None, *, source_ref='refs/heads/main'):
-    """Return the attested GCP invocation, or None for a verified hosted package."""
+    """Return the attested managed runner invocation, or None for a verified hosted package."""
     # Every snapshot re-attests the packages it carries, so a long-lived package
     # collects more attestations than gh's default 30, and the build's own one,
     # the oldest, would be left out of the search.
