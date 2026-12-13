@@ -1,0 +1,12 @@
+[Unit]
+Description=Enable Aurora Top Bar GNOME Shell extension once for existing users
+ConditionPathExists=!%E/aurora-topbar-enabled
+PartOf=graphical-session-pre.target
+Before=org.gnome.Shell@user.service org.gnome.Shell@gdm.service org.gnome.Shell@wayland.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/aurora-gnome-topbar-enable
+
+[Install]
+WantedBy=graphical-session-pre.target
