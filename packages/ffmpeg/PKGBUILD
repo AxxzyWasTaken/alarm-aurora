@@ -21,7 +21,7 @@
 # fixes it needs; fedora-aurora's ffmpeg carries the same patches. V4L2
 # mem2mem is enabled explicitly, so configure fails instead of building
 # without it.
-# pkgrel 2.1 sorts above ALARM's 2 and [aurora] precedes [extra] in
+# pkgrel 2.2 sorts above ALARM's 2 and [aurora] precedes [extra] in
 # pacman.conf, so pacman keeps this build even after ALARM rebuilds FFmpeg;
 # rebuild it here when ALARM moves (a new release or a library soname).
 # The source is the tag ALARM builds, pinned by its checksum; makepkg does
@@ -30,7 +30,7 @@
 
 pkgname=ffmpeg
 pkgver=9.1
-pkgrel=2.1
+pkgrel=2.2
 epoch=2
 pkgdesc='Complete solution to record, convert and stream audio and video'
 arch=(aarch64)
@@ -143,12 +143,21 @@ source=(
   0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch
   0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch
   0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch
+  0004-avcodec-v4l2_m2m-pass-ProRes-encoder-colour-tags.patch
+  # Aurora: late H.264/HEVC global headers for muxing, V4L2 early EOF and HEVC V4L2 color tags
+  ffmpeg-first-packet-headers.patch
+  ffmpeg-v4l2-early-eof.patch
+  ffmpeg-v4l2-output-color.patch
 )
 b2sums=('e1aaa1362a3c5bdc4db84bae74d5df76c30f78cfe2be44bd210f0891deb5816a25be1fe9b2a945dfa46b7776d943a544930b3831fd2bc3505d8f69673ecd5349'
         'e5f7b79f7731be9ee5a7280a9221fb531ac5a2d9820fc5870b68b0eabea667dfbe8f39f41c1e1763a4c84982896afaa54c81ff57847d203b70afafd726689e5d'
         '42de05640ab20be1d00677d0f4c0f926d3af611131eb10dc041160c32224b05dd1c42ccc7ac28ff0e29921b32a4ad5f5ed69eced54c3f83531dbc643cafedbe8'
         '53261ef3d469f6cfca2af1950efc3947c03bca6e772f882a64c4a5d67668773b204c14ccb580e1cfe04569f63c5ccaf42ce8a1645da8d7ee3db98929dbbfd6bf'
-        '2aebdc37b5634068cbb6e9d3b68aef15f5e44c53a1c767558fd86b33a7f78883ec559a1589d9a78190902c18b99908f21f4f5c5f073dc4caac3de183d65b89f0')
+        '2aebdc37b5634068cbb6e9d3b68aef15f5e44c53a1c767558fd86b33a7f78883ec559a1589d9a78190902c18b99908f21f4f5c5f073dc4caac3de183d65b89f0'
+        'cc36b21080ab5bb651c79838561b47a5a3f6b27950098650ba2fa1e7429eaa73a587597630460a500bb1c97e5b8cc6c24cb50d43b9bc4f414e51829d8c6afaab'
+        '6f5145a48aaf78e9e40cf9b292d4562ca44e712e2d511f02b093f68fe4a548e649da50cd044bf98c6efac0f028e98709d874bb5302cfb52597661191228851ec'
+        '79b629a022dc485f27745f67a777ea42c813d1efa66d46807500361a1777e94962ab41817c48b245633130e94bf404d718d950e6dd503073ce45a15e8c3b4fad'
+        '095d91e2569942796a9830d50837198f06790e0804e1d9c2cea6f371b6196587d0004c7b13a421591aa7d88109be0f05d734e7864b16aac6b9f625d11a5a5464')
 
 prepare() {
   cd ffmpeg
@@ -160,6 +169,12 @@ prepare() {
   git apply -3 ../0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch
   git apply -3 ../0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch
   git apply -3 ../0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch
+  git apply -3 ../0004-avcodec-v4l2_m2m-pass-ProRes-encoder-colour-tags.patch
+
+  # Aurora: late H.264/HEVC global headers, V4L2 early EOF and HEVC V4L2 color tags
+  git apply -3 ../ffmpeg-first-packet-headers.patch
+  git apply -3 ../ffmpeg-v4l2-early-eof.patch
+  git apply -3 ../ffmpeg-v4l2-output-color.patch
 }
 
 build() {

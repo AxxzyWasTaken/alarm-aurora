@@ -9,6 +9,10 @@ FFMPEG_PATCHES = [
     '0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch',
     '0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch',
     '0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch',
+    '0004-avcodec-v4l2_m2m-pass-ProRes-encoder-colour-tags.patch',
+    'ffmpeg-first-packet-headers.patch',
+    'ffmpeg-v4l2-early-eof.patch',
+    'ffmpeg-v4l2-output-color.patch',
 ]
 GST_PATCHES = ['0001-v4l2-add-ProRes-decoder-and-encoder.patch',
                '0002-v4l2videodec-switch-to-a-supported-capture-format-be.patch',
@@ -45,7 +49,7 @@ class ProResV4l2Tests(unittest.TestCase):
         text = (ROOT / 'packages/ffmpeg/PKGBUILD').read_text()
         self.assertIn('    --enable-v4l2-m2m \\\n', text)
         # ALARM's 2:9.1-2; the Aurora pkgrel sorts above it.
-        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-2.1')
+        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-2.2')
 
     def test_gst_plugins_good_installs_with_alarms_gstreamer_rebuilds(self):
         depends = recipe('gst-plugins-good', 'printf "%s\\n" "${depends[@]}"').split()

@@ -15,9 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pkg_provenance  # noqa: E402
 
 SHARED = ('.github/workflows/packages.yml', '.github/ci/build-alarm-on-gcp.sh',
-          'scripts/ci-build-package', 'scripts/ci-build-fex-guest',
+          'scripts/ci-build-package',
           'scripts/ci-build-alarm-container',
           'scripts/fetch-base.py', 'images/base.json', 'keys/archlinuxarm-build-system.asc')
+# packages.yml runs this builder only for the multilib guest. Keep the
+# workflow itself shared, so a change to that routing invalidates every job.
+GUEST_INPUTS = ('scripts/ci-build-fex-guest', 'scripts/check-fex-guest-payload.py')
 PACKAGE = re.compile(r'[A-Za-z0-9_.+:~-]+\.pkg\.tar\.(xz|zst|gz)')
 
 
@@ -44,6 +47,13 @@ def eligible_recipes(root, metadata, repository):
     result = set()
     for recipe in (root / 'packages').glob('*/PKGBUILD'):
         name = recipe.parent.name
+        if name == 'mesa-aurora-fex-guest':
+            # Compare modes as well as blob IDs. Missing helpers cannot qualify.
+            inputs = git(root, 'ls-tree', 'HEAD', '--', *GUEST_INPUTS)
+            if (len(inputs.splitlines()) != len(GUEST_INPUTS)
+                    or not all(row.startswith(('100644 blob ', '100755 blob ')) for row in inputs.splitlines())
+                    or inputs != git(root, 'ls-tree', commit, '--', *GUEST_INPUTS)):
+                continue
         key = {'linux-aurora': 'kernel-aurora', 'alsa-utils-aurora': 'alsa-utils',
                'aurora-flatpak-gl': 'mesa-aurora'}.get(name, name)
         if subprocess.run(['git', '-C', str(root), 'cat-file', '-e', f'{commit}:packages/{name}'],

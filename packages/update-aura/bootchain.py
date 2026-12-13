@@ -188,6 +188,13 @@ def dtb_nodes(blob):
             raise Refused('invalid Stage 2 DTB structure')
 
 
+def _nonempty_file(path):
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def sync_dir(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -596,18 +603,18 @@ class Update:
             raise Refused(f'selected DTBs use DT ABI generation {generation}, but retained kernels '
                           f'{kernels} require an older generation. Stage 2 and /boot/dtb are kept. '
                           f'After verifying a working compatible fallback, remove the listed kernels '
-                          f'with `{command}` and run `sudo update-m1n1` again. '
+                          f'with `{command}` and run `sudo update-aura` again. '
                           'No fallback kernel is removed automatically.')
         # An administrator-owned real /boot/dtb must never be replaced.
         link = self.path('/boot/dtb')
         if link.exists() and not link.is_symlink():
             raise Refused('/boot/dtb is not a symlink')
-        m1n1 = self.path(self.env.get('M1N1', '/usr/lib64/m1n1/m1n1.bin')).read_bytes()
-        uboot = self.path(self.env.get('U_BOOT', '/usr/share/uboot/apple_m1/u-boot-nodtb.bin')).read_bytes()
+        m1n1 = self.aura_path().read_bytes()
+        uboot = self.uboot_path().read_bytes()
         if not m1n1 or not uboot:
             raise Refused('empty aura or U-Boot input')
         options = []
-        config = self.path(self.env.get('CONFIG', '/etc/m1n1.conf'))
+        config = self.config_path()
         if config.exists():
             for line in config.read_bytes().splitlines():
                 if re.match(rb'^(chosen\.[^=]+|display|mitigations)=', line):
@@ -620,6 +627,35 @@ class Update:
         if ctxr and len(payload) > 16 * 1024 * 1024:
             raise Refused('CTXR Stage 2 exceeds the 16 MiB slot; keeping the working images')
         return selected, source, trees[selected], payload
+
+    def aura_path(self):
+        if self.env.get('AURA'):
+            return self.path(self.env['AURA'])
+        if 'M1N1' in self.env:
+            return self.path(self.env['M1N1'])
+        preferred = self.path('/usr/lib/aurora-boot/aura.bin')
+        if _nonempty_file(preferred):
+            return preferred
+        # LEGACY-ASAHI(2027-02-28): aura packages before /usr/lib/aurora-boot install here.
+        return self.path('/usr/lib64/m1n1/m1n1.bin')
+
+    def uboot_path(self):
+        if 'U_BOOT' in self.env:
+            return self.path(self.env['U_BOOT'])
+        preferred = self.path('/usr/lib/aurora-boot/u-boot-nodtb.bin')
+        if _nonempty_file(preferred):
+            return preferred
+        # LEGACY-ASAHI(2027-02-28): uboot-aurora before /usr/lib/aurora-boot installs here.
+        return self.path('/usr/share/uboot/apple_m1/u-boot-nodtb.bin')
+
+    def config_path(self):
+        if self.env.get('CONFIG'):
+            return self.path(self.env['CONFIG'])
+        preferred = self.path('/etc/aura.conf')
+        if preferred.is_file():
+            return preferred
+        # LEGACY-ASAHI(2027-02-28): owner Stage 2 config before /etc/aura.conf.
+        return self.path('/etc/m1n1.conf')
 
     def chosen(self, name):
         """A /chosen string property up to its first NUL, stripped; '' when absent or unreadable."""
@@ -1018,7 +1054,7 @@ class Update:
         attempt = self.attempts() / digest
         if current and current[0] == 'armed':
             raise Refused('a Stage 2 trial is already armed')
-        offset = len(self.path(self.env.get('M1N1', '/usr/lib64/m1n1/m1n1.bin')).read_bytes())
+        offset = len(self.aura_path().read_bytes())
         self.verify_stage2(payload, offset)
         if candidate.exists():
             # Keep the previous trial evidence when a newer kernel is staged.
@@ -1541,6 +1577,11 @@ class Update:
     # the transaction ends, both run from RPM file triggers.
 
     def transaction_record(self):
+        return self.path('/run/update-aura/transaction')
+
+    def legacy_transaction_record(self):
+        # LEGACY-ASAHI(2027-02-28): an in-flight upgrade from update-aura < 20261124-10
+        # wrote its --transaction-begin record here before this package unpacked.
         return self.path('/run/update-m1n1/transaction')
 
     def process_stat(self, pid):
@@ -1580,23 +1621,25 @@ class Update:
         record = self.transaction_record()
         record.parent.mkdir(parents=True, exist_ok=True)
         replace_file(record, (json.dumps({'pid': int(pid), 'start': start, 'deferred': []}) + '\n').encode())
+        self.legacy_transaction_record().unlink(missing_ok=True)
 
     def transaction(self):
         """The running package transaction's record, or None. A stale one is dropped."""
-        path = self.transaction_record()
-        try:
-            record = json.loads(path.read_text())
-            live = (isinstance(record, dict) and isinstance(record.get('deferred'), list)
-                    and record.get('start') is not None
-                    and self.process_start(record.get('pid')) == record['start'])
-        except FileNotFoundError:
-            return None
-        except (OSError, ValueError, TypeError):
-            live = False
-        if not live:
-            path.unlink(missing_ok=True)
-            return None
-        return record
+        for path in (self.transaction_record(), self.legacy_transaction_record()):
+            try:
+                record = json.loads(path.read_text())
+                live = (isinstance(record, dict) and isinstance(record.get('deferred'), list)
+                        and record.get('start') is not None
+                        and self.process_start(record.get('pid')) == record['start'])
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, TypeError):
+                live = False
+            if not live:
+                path.unlink(missing_ok=True)
+                continue
+            return record
+        return None
 
     def defer_remove(self):
         """Inside a package transaction, leave this removal's Stage 2 to the transaction."""
@@ -1616,22 +1659,27 @@ class Update:
         self.drop_removed_link()
         if self.version not in record['deferred']:
             record['deferred'].append(self.version)
-        replace_file(self.transaction_record(), (json.dumps(record) + '\n').encode())
+        dest = self.transaction_record()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        replace_file(dest, (json.dumps(record) + '\n').encode())
+        self.legacy_transaction_record().unlink(missing_ok=True)
         print(f'update-aura: kernel {self.version} removed inside a package transaction; '
               'Stage 2 follows the kernels it adds and what GRUB boots after it')
         return True
 
     def end_transaction(self):
         """Drop the transaction record. True when its removals left Stage 2 to now."""
-        path = self.transaction_record()
-        try:
-            record = json.loads(path.read_text())
-            due = bool(record['deferred'])
-        except FileNotFoundError:
-            return False
-        except (OSError, ValueError, TypeError, KeyError):
-            due = True  # Unreadable: a refresh is always safe.
-        path.unlink(missing_ok=True)
+        due = False
+        for path in (self.transaction_record(), self.legacy_transaction_record()):
+            try:
+                record = json.loads(path.read_text())
+                if record['deferred']:
+                    due = True
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, TypeError, KeyError):
+                due = True  # Unreadable: a refresh is always safe.
+            path.unlink(missing_ok=True)
         return due
 
 
