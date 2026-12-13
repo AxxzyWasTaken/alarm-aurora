@@ -1,0 +1,66 @@
+pkgname=aurora-gnome-topbar
+pkgver=44.71
+pkgrel=2
+pkgdesc='Split GNOME top bar around Apple silicon display cutouts'
+arch=('any')
+url='https://github.com/aurora-silicon/alarm-aurora'
+license=('GPL-2.0-or-later')
+depends=('gnome-shell>=50' 'dconf' 'glib2' 'python')
+source=(aurora-topbar-extension.js
+        aurora-topbar-geometry.js
+        aurora-topbar-stylesheet.css
+        aurora-topbar-metadata.json
+        aurora-topbar-prefs.js
+        60_aurora-topbar.gschema.override
+        org.gnome.shell.extensions.aurora-topbar.gschema.xml
+        aurora-gnome-topbar-enable
+        aurora-gnome-topbar-enable.service
+        60-aurora-topbar-gdm.dconf
+        60-aurora-topbar-gdm.locks
+        aurora-gdm-monitors-sync
+        60-aurora-gdm-monitors-sync-gdm.conf
+        60-aurora-gdm-monitors-sync-user.conf)
+sha256sums=('08c309f33c36e2b520cdffd33d6ac50b73d97ab2f0bee0c106c564dc30048964'
+            'c20d3c264a984f20e52d94e99568102ab96891a4de3768f8d6d7195d93559de9'
+            'e4bf815216fac14e5c02c0762ecd61d3431faeb357b63280897cc2243a39e08b'
+            '10e26a6dddd2e0db650dea59eeb962bce282e7a01352775757d72e5b1d56e683'
+            'd650cf52eae1fbdad5ad6545ef0cd3f57fc9cda15b94cb505054c187875ef876'
+            '50565398ef5d32d458e9a963eaa5d036e2445ecdf636d3b5c7d2ad4a297fafa3'
+            '885cccc9c7dcf9193070d626da670c0d10eeaef0b08f256bd7f0ebd8b1158fe6'
+            '47ebb897a2f76d127375774a3cde32c753db5b8d32e973b0ca7c63c47bc3784a'
+            '9665b88151007bd1573b5b8321f074d62f51630de812074d78a764fddd5d4208'
+            '135fb51b6cf29de10d221b15dfdbbb1bfc0878ad57b38f1e546df987b5f83422'
+            '8b28f1cdd3ee5860287160b663cc0ff842407bcb4fd85fbffd5b713ef1ebafb3'
+            '1e996f9df3cc64ccc62da7e131d88d80b405a66aaa2315eb02134839bae397c1'
+            'e309a5dc389c2b899b7ae7b36870fc1d804a0295f6b14e5fdc2debcfa9d236ca'
+            'f2ccce935ae3716c6c1724c24a320c67143720e235e3aaad1bb03b9031002e69')
+
+package() {
+  local extdir="$pkgdir/usr/share/gnome-shell/extensions/aurora-topbar@aurorasilicon.org"
+  install -Dm644 "$srcdir/aurora-topbar-extension.js" "$extdir/extension.js"
+  install -Dm644 "$srcdir/aurora-topbar-geometry.js" "$extdir/geometry.js"
+  install -Dm644 "$srcdir/aurora-topbar-stylesheet.css" "$extdir/stylesheet.css"
+  install -Dm644 "$srcdir/aurora-topbar-metadata.json" "$extdir/metadata.json"
+  install -Dm644 "$srcdir/aurora-topbar-prefs.js" "$extdir/prefs.js"
+  install -Dm644 "$srcdir/60_aurora-topbar.gschema.override" \
+    "$pkgdir/usr/share/glib-2.0/schemas/60_aurora-topbar.gschema.override"
+  install -Dm644 "$srcdir/org.gnome.shell.extensions.aurora-topbar.gschema.xml" \
+    "$pkgdir/usr/share/glib-2.0/schemas/org.gnome.shell.extensions.aurora-topbar.gschema.xml"
+  install -Dm755 "$srcdir/aurora-gnome-topbar-enable" \
+    "$pkgdir/usr/lib/aurora-gnome-topbar-enable"
+  install -Dm644 "$srcdir/aurora-gnome-topbar-enable.service" \
+    "$pkgdir/usr/lib/systemd/user/aurora-gnome-topbar-enable.service"
+  install -dm755 "$pkgdir/usr/lib/systemd/user/graphical-session-pre.target.wants"
+  ln -s ../aurora-gnome-topbar-enable.service \
+    "$pkgdir/usr/lib/systemd/user/graphical-session-pre.target.wants/aurora-gnome-topbar-enable.service"
+  install -Dm644 "$srcdir/60-aurora-topbar-gdm.dconf" \
+    "$pkgdir/etc/dconf/db/gdm.d/60-aurora-topbar"
+  install -Dm644 "$srcdir/60-aurora-topbar-gdm.locks" \
+    "$pkgdir/etc/dconf/db/gdm.d/locks/60-aurora-topbar"
+  install -Dm755 "$srcdir/aurora-gdm-monitors-sync" \
+    "$pkgdir/usr/lib/aurora-gdm-monitors-sync"
+  install -Dm644 "$srcdir/60-aurora-gdm-monitors-sync-gdm.conf" \
+    "$pkgdir/usr/lib/systemd/system/gdm.service.d/60-aurora-gdm-monitors-sync.conf"
+  install -Dm644 "$srcdir/60-aurora-gdm-monitors-sync-user.conf" \
+    "$pkgdir/usr/lib/systemd/system/user@.service.d/60-aurora-gdm-monitors-sync.conf"
+}

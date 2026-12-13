@@ -11,7 +11,7 @@
 pkgname=gnome-control-center-aurora
 _pkgname=gnome-control-center
 _tag=51.1
-pkgver=51.1.aurora2
+pkgver=51.1.aurora3
 pkgrel=1
 pkgdesc="GNOME's main interface to configure various aspects of the desktop"
 url="https://apps.gnome.org/Settings/"
@@ -94,12 +94,14 @@ source=(
   "git+https://gitlab.gnome.org/GNOME/libgxdp.git#commit=df896e3412b749947bc6f62a91a1aac8e6b6d19b"
   0001-display-ambient-white-point-switch.patch
   0002-mouse-Add-a-touchpad-scroll-speed-slider.patch
+  0003-privacy-bolt-Restore-the-D-Bus-property-names-in-the.patch
 )
 b2sums=('0ba2f93ad1b1812f90b4afe40fa061b307fa0902502f87cb7ddd2be383949714b2750b32fb47069eafba02e01901e0b5565dd37a4bc2c78f048270cf42021f17'
         'SKIP'
         'f5bd238c316a55784f97b1b7c8b498d3dfa727375cf8a1bf61f4771e306232b36752df8f61edb8d8c5da7c5e1a7acd8c0e85a53725af56e9b18b8dd1a6f284e0'
         'e42f51b9b67bbf8450aae8a1627a9ecc10b98df4b48dfdeb7f978a43f4df772e8abfac9c1c6bab76c1314ba29ee8c7a7334321dd10fc07ca70bdcb4ed0f1674c'
-        'a782d21e5af2173b7414fc757ef4e195e12c356cfcd4e1fd8d5c0eeb0d0653cc06b3c718194cee977c4f78c78feb41fc33be5e03d6f16d285eae3a72ed9e26e1')
+        'a782d21e5af2173b7414fc757ef4e195e12c356cfcd4e1fd8d5c0eeb0d0653cc06b3c718194cee977c4f78c78feb41fc33be5e03d6f16d285eae3a72ed9e26e1'
+        'f176f01c2bbeac372a143d18f02043af1d18986aeff43b990c8e7e2ea710b7745b8cd3f95309343ccacbda56ddced67cf0597cecb6264b42fdf13139b208b940')
 provides=("gnome-control-center=$_tag")
 conflicts=('gnome-control-center')
 replaces=(gnome-control-center)
@@ -109,6 +111,7 @@ prepare() {
   cd $_pkgname
   git apply -v ../0001-display-ambient-white-point-switch.patch
   git apply -v ../0002-mouse-Add-a-touchpad-scroll-speed-slider.patch
+  git apply -v ../0003-privacy-bolt-Restore-the-D-Bus-property-names-in-the.patch
 
   git submodule init
   git submodule set-url subprojects/gvc "$srcdir/libgnome-volume-control"

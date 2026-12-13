@@ -5,14 +5,12 @@
 #          packaged OSTree repository (system installation, pinned so
 #          "flatpak uninstall --unused" keeps it), and set the system-wide
 #          Flatpak override that points the Vulkan loader, glvnd and the DRI
-#          loader at the merged GL driver files.
+#          loader at Aurora Mesa, ahead of app-bundled drivers.
 # disable: undo all of that. Override keys an administrator has changed are
 #          left alone.
 #
-# The override paths are the GL extension point's merged directories, not a
-# single extension's. GL.aurora has a higher priority than GL.default, so it
-# owns those file names whenever it is installed for the app's runtime; for a
-# runtime branch it was not built for, the same paths fall back to GL.default.
+# EGL and Vulkan use merged manifests. For DRI, try the extension first,
+# then the merged directory for branches without Aurora Mesa.
 # Overrides cannot be per architecture, so each variable lists the aarch64 and
 # the x86_64 files: a sandbox only has its own architecture's GL directory,
 # and the loaders skip the other one's files.
@@ -45,7 +43,12 @@ env_vk_new_unmasked=$(vk_line aurora_icd.aarch64.json)
 env_vk_old=$(vk_line asahi_icd.aarch64.json)
 x86_icds="$x64/vulkan/icd.d/asahi_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
 egl_native="__EGL_VENDOR_LIBRARY_FILENAMES=$a64/glvnd/egl_vendor.d/50_mesa.json"
-dri_native="LIBGL_DRIVERS_PATH=$a64/lib/dri"
+# Flatpak searches /app/lib before runtime extensions in ld.so.cache.
+# Prefer only Mesa's driver libraries, not the SDK's LLVM or unrelated DSOs.
+env_ld="LD_LIBRARY_PATH=$a64/aurora/lib/mesa:/app/lib"
+dri_old_native="LIBGL_DRIVERS_PATH=$a64/lib/dri"
+dri_old_both="$dri_old_native:$x64/lib/dri"
+dri_native="LIBGL_DRIVERS_PATH=$a64/aurora/lib/dri:$a64/lib/dri"
 egl_both="$egl_native:$x64/glvnd/egl_vendor.d/50_mesa.json"
 dri_both="$dri_native:$x64/lib/dri"
 env_thunks="FEX_THUNKGUESTLIBS=$x64/aurora/fex/GuestThunks"
@@ -211,12 +214,12 @@ enable() {
       env_dri=$dri_both
       lines+=("$env_thunks")
     fi
-    for line in "$env_vk" "$env_egl" "$env_dri" "${lines[@]}"; do
+    for line in "$env_vk" "$env_egl" "$env_dri" "$env_ld" "${lines[@]}"; do
       key=${line%%=*}
       # Only replace exact values written by this package. An administrator's
       # setting for the same key wins even if a packaged line is also present.
       local managed=() value
-      for value in "${managed_vk[@]}" "$egl_native" "$egl_both" "$dri_native" "$dri_both" "$env_thunks"; do
+      for value in "${managed_vk[@]}" "$egl_native" "$egl_both" "$dri_old_native" "$dri_old_both" "$dri_native" "$dri_both" "$env_ld" "$env_thunks"; do
         [ "${value%%=*}" != "$key" ] || managed+=(-e "$value")
       done
       if [ -f "$overrides" ] && grep -q "^$key=" "$overrides" &&
@@ -294,7 +297,7 @@ disable() {
   # Query both before changing anything: failure is not an empty installation.
   refs=$(installed_refs) || return 1
   remotes=$(remote_names) || return 1
-  remove_overrides "${managed_vk[@]}" "$egl_native" "$egl_both" "$dri_native" "$dri_both" "$env_thunks" || return 1
+  remove_overrides "${managed_vk[@]}" "$egl_native" "$egl_both" "$dri_old_native" "$dri_old_both" "$dri_native" "$dri_both" "$env_ld" "$env_thunks" || return 1
   for ref in $refs; do
     # A ref that was never pinned has no pattern to remove; that is fine.
     flatpak pin --system --remove "$ref" >/dev/null 2>&1 || true

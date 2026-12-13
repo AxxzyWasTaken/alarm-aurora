@@ -1,13 +1,14 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
-pkgver=1.0.0b20
-pkgrel=4
+pkgver=1.0.0b20.r20261213
+pkgrel=1
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aura'
 license=('MIT' 'GPL-2.0-only')
-_commit=faaeed17ca249a81b1a377b64afef770c19c7b6b
+_commit=b8c198bdd3c192b52fb89d6f46f9b92fc693d431
+_stage1_commit=faaeed17ca249a81b1a377b64afef770c19c7b6b
 # 1 once the pinned source has no monitor (aura#77); prepare() checks it. Such an
 # aura moves the kernel into the CTXR window, so it requires a kernel built with
 # CONFIG_ARM64_CTXR_EXECMEM, which linux-aurora provides as aurora-ctxr-execmem.
@@ -20,11 +21,12 @@ conflicts=('m1n1' 'm1n1-aurora' 'm1n1-neo')
 replaces=('m1n1-neo')
 makedepends=('git' 'clang' 'lld' 'llvm' 'rustup' 'make' 'python')
 options=('!strip' '!debug')
-source=("aura::git+$url.git#commit=$_commit" build-qualification.json validate-qualification.py)
-sha256sums=('SKIP' 'b0cd8db8fff3e83f3588aece5e1fca11064a68c847a91baed19df0ec47346942' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
+source=("aura::git+$url.git#commit=$_commit" "aura-stage1::git+$url.git#commit=$_stage1_commit" build-qualification.json validate-qualification.py)
+sha256sums=('SKIP' 'SKIP' 'cf833c9e57d01d7bdc0127c4df0d6b00eb0014d2dbccf94c3f1039215d51e21a' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
 prepare() {
   rustup toolchain install stable --profile minimal --target aarch64-unknown-none-softfloat
   [[ $(git -C aura rev-parse HEAD) == "$_commit" ]]
+  [[ $(git -C aura-stage1 rev-parse HEAD) == "$_stage1_commit" ]]
   local found=0
   if [[ -f aura/src/ctxr_exec.c || ! -f aura/src/monitor.c ]]; then found=1; fi
   if (( found != _monitor_free )); then
@@ -49,19 +51,23 @@ build() {
   else
     export AURA_VERSION_TAG="${release}-g${_commit:0:8}"
   fi
-  make clean
-  make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora
-  install -Dm644 build/aura.bin "$srcdir/stage1/aura-raw.bin"
-  install -Dm644 build/aura.macho "$srcdir/stage1/aura.macho"
-  install -Dm644 build/aura-boot.macho "$srcdir/stage1/aura-boot.macho"
-  make clean
-  # The secure-flavour Stage 1 that aurora-secboot stage1 build fills with the
-  # owner's key. Its built-in key, used only while the key block is unfilled, is a
-  # fresh one whose private half is never written down, so an unfilled image
-  # verifies nothing.
-  python3 -c 'import os, sys; sys.path.insert(0, "tools"); import secboot_sign; sys.stdout.buffer.write(secboot_sign.pubkey(os.urandom(32)))' > "$srcdir/stage1/nobody.pub"
-  make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora SECBOOT=audit SECBOOT_FLAVOUR=secure SECBOOT_PUBKEY="$srcdir/stage1/nobody.pub"
-  install -Dm644 build/aura.bin "$srcdir/stage1/aura-secure-raw.bin"
+  (
+    cd "$srcdir/aura-stage1"
+    unset AURA_VERSION_TAG
+    make clean
+    make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora
+    install -Dm644 build/aura.bin "$srcdir/stage1/aura-raw.bin"
+    install -Dm644 build/aura.macho "$srcdir/stage1/aura.macho"
+    install -Dm644 build/aura-boot.macho "$srcdir/stage1/aura-boot.macho"
+    make clean
+    # The secure-flavour Stage 1 that aurora-secboot stage1 build fills with the
+    # owner's key. Its built-in key, used only while the key block is unfilled, is a
+    # fresh one whose private half is never written down, so an unfilled image
+    # verifies nothing.
+    python3 -c 'import os, sys; sys.path.insert(0, "tools"); import secboot_sign; sys.stdout.buffer.write(secboot_sign.pubkey(os.urandom(32)))' > "$srcdir/stage1/nobody.pub"
+    make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora SECBOOT=audit SECBOOT_FLAVOUR=secure SECBOOT_PUBKEY="$srcdir/stage1/nobody.pub"
+    install -Dm644 build/aura.bin "$srcdir/stage1/aura-secure-raw.bin"
+  )
   make clean
   make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 ESP_STAGE2=1 USE_CLANG=1 BUILTIN_LOGO=aurora
 }
@@ -87,9 +93,9 @@ package() {
   # aura's own Stage 1 and signing tools, for aurora-secboot stage1 build and stage2 sign.
   local tool
   for tool in fill_stage1_config.py secboot_sign.py macho_boot_object.py; do
-    install -Dm644 "aura/tools/$tool" "$pkgdir/usr/share/aura/tools/$tool"
+    install -Dm644 "aura-stage1/tools/$tool" "$pkgdir/usr/share/aura/tools/$tool"
   done
-  install -Dm644 aura/tools/recovery/enroll-stage1.sh "$pkgdir/usr/share/aura/tools/enroll-stage1.sh"
+  install -Dm644 aura-stage1/tools/recovery/enroll-stage1.sh "$pkgdir/usr/share/aura/tools/enroll-stage1.sh"
   install -Dm644 aura/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -m644 aura/3rdparty_licenses/* "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 "$srcdir/build-qualification.json" "$pkgdir/usr/share/doc/aura/build-qualification.json"

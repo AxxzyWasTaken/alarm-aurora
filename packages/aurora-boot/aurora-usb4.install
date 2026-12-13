@@ -5,8 +5,8 @@
 # loads them. MODULES can't hold them: the systemd hook copies MODULES into
 # modules-load.d verbatim, "?" suffix included.
 build() {
-  add_module thunderbolt_apple?
-  add_module dwc3-apple?
-  add_module hid-apple?
+  add_module 'thunderbolt_apple?'
+  add_module 'dwc3-apple?'
+  add_module 'hid-apple?'
 }
 help() { echo 'Add the Apple USB4/Thunderbolt router and Type-C USB keyboard drivers to the initramfs.'; }

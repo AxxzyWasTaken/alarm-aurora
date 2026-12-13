@@ -28,6 +28,16 @@ class PinTests(unittest.TestCase):
         self.assertIn(pin['sha256'], recipe)
         self.assertIn('codeload.github.com/aurora-silicon/libva-v4l2_request/', recipe)
         self.assertNotIn('codeload.github.com/omacom/', recipe)
+    def test_avd_vaapi_driver_enables_gstreamer_va_plugin(self):
+        pkg = ROOT / 'packages/libva-v4l2-request-avd'
+        recipe = (pkg / 'PKGBUILD').read_text()
+        conf = (pkg / '60-aurora-vaapi.conf').read_text()
+        prof = (pkg / 'aurora-vaapi.sh').read_text()
+        self.assertIn('GST_VA_ALL_DRIVERS=${GST_VA_ALL_DRIVERS:-1}', conf)
+        self.assertIn('export GST_VA_ALL_DRIVERS=1', prof)
+        self.assertIn('/usr/lib/environment.d/60-aurora-vaapi.conf', recipe)
+        self.assertIn('/etc/profile.d/aurora-vaapi.sh', recipe)
+        self.assertIn("backup=('etc/profile.d/aurora-vaapi.sh')", recipe)
     def test_kernel_depends_on_the_avd_firmware_that_fits_the_t8122_sram_window(self):
         # linux#2586 maps the T8122 (M3) CM3 SRAM at +0x90000, which only the
         # 64 KiB v4 image of avd-fw ea8ae7c8 (0.1.aurora4) fits; the older

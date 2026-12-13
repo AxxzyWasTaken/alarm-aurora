@@ -464,6 +464,21 @@ remember_last_entry: no
         write(self.bin / 'df', '#!/bin/sh\necho Avail\necho 1048576\n', 0o755)
         self.update()
 
+    def test_uki_build_uses_posix_awk_without_strtonum(self):
+        self.ctxr('apple,j704', 'apple,t8142')
+        real_awk = shutil.which('awk')
+        self.assertIsNotNone(real_awk)
+        write(self.bin / 'awk', '#!/bin/sh\n'
+              'for arg in "$@"; do\n'
+              '  case "$arg" in *strtonum*) echo "awk: function strtonum never defined" >&2; exit 2 ;; esac\n'
+              'done\n'
+              f'exec "{real_awk}" "$@"\n', 0o755)
+        self.update()
+        uki = (self.esp / 'Aurora/limine/linux-aurora/linux.efi').read_bytes()
+        self.assertIn(b'|.osrel@0x6000|', uki)
+        self.assertIn(b'|.linux@', uki)
+        self.assertIn(b'|.initrd@', uki)
+
     def test_old_ukis_stay_until_the_menu_without_them_is_in_place(self):
         self.ctxr('apple,j704', 'apple,t8142', monitor_free=False)
         old = write(self.esp / 'Aurora/limine/linux-aurora/linux.efi', b'old UKI')

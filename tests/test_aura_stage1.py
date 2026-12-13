@@ -25,5 +25,5 @@ class AuraStage1Tests(unittest.TestCase):
         self.assertNotIn('nobody.pub', package)
         for tool in ('fill_stage1_config.py', 'secboot_sign.py', 'macho_boot_object.py'):
             self.assertIn(tool, package)
-        self.assertIn('install -Dm644 aura/tools/recovery/enroll-stage1.sh "$pkgdir/usr/share/aura/tools/enroll-stage1.sh"', package)
+        self.assertIn('install -Dm644 aura-stage1/tools/recovery/enroll-stage1.sh "$pkgdir/usr/share/aura/tools/enroll-stage1.sh"', package)
 if __name__ == '__main__': unittest.main()

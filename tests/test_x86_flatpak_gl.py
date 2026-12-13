@@ -257,7 +257,9 @@ class HelperTests(unittest.TestCase):
                          '/usr/lib/aarch64-linux-gnu/GL/glvnd/egl_vendor.d/50_mesa.json:'
                          '/usr/lib/x86_64-linux-gnu/GL/glvnd/egl_vendor.d/50_mesa.json')
         self.assertEqual(values['LIBGL_DRIVERS_PATH'],
-                         '/usr/lib/aarch64-linux-gnu/GL/lib/dri:/usr/lib/x86_64-linux-gnu/GL/lib/dri')
+                         '/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:'
+                         '/usr/lib/aarch64-linux-gnu/GL/lib/dri:'
+                         '/usr/lib/x86_64-linux-gnu/GL/lib/dri')
         self.assertEqual(values['FEX_THUNKGUESTLIBS'], '/usr/lib/x86_64-linux-gnu/GL/aurora/fex/GuestThunks')
         self.assertEqual(self.overrides.read_text().count('VK_DRIVER_FILES='), 1)
         self.assertEqual(self.run_helper('disable'), 0)
@@ -291,7 +293,7 @@ class HelperTests(unittest.TestCase):
         self.assertNotEqual(self.run_helper('enable'), 0)
         current = self.overrides.read_text()
         self.assertIn(admin, current)
-        self.assertIn('LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/lib/dri\n', current)
+        self.assertIn('LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:/usr/lib/aarch64-linux-gnu/GL/lib/dri\n', current)
         self.assertNotIn('x86_64', current)
 
     def test_failed_refresh_drops_only_the_managed_x86_paths(self):
