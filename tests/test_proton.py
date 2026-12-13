@@ -213,6 +213,19 @@ class ProtonPreparation(unittest.TestCase):
             extract.assert_not_called()
         self.assertFalse((self.home / 'data/aurora-proton' / self.source.name).exists())
 
+    def test_bad_arm64x_inventory_cannot_publish_a_tool(self):
+        shutil.copyfile(ROOT / 'packages/aurora-proton/arm64x.py', self.source / 'arm64x.py')
+        path = self.source / 'manifest.json'
+        manifest = json.loads(path.read_text())
+        manifest.update(schema=2, arm64x={})
+        path.write_text(json.dumps(manifest))
+        result = self.run_prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ARM64X inventory', result.stderr)
+        parent = self.home / 'data/aurora-proton'
+        self.assertFalse((parent / self.source.name).exists())
+        self.assertEqual(list(parent.glob('.install.*')), [])
+
     def test_interrupted_extraction_does_not_publish_and_can_retry(self):
         def interrupted(archive, directory, root):
             (directory / 'partial').write_bytes(b'partial')

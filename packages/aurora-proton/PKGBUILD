@@ -1,13 +1,13 @@
 # Native GE-Proton bundle with ABI-matched ARM64 ntdll and matching Aurora FEX Wine libraries.
 pkgname=aurora-proton
 pkgver=11.9
-pkgrel=3
+pkgrel=4
 pkgdesc='Native ARM64 Proton SVE, audio, and FEX Wine fixes with verified first-launch GE preparation'
 arch=('aarch64')
 url='https://github.com/GloriousEggroll/proton-ge-custom'
-# Shipped: Wine's ntdll.so and the SVE guard (LGPL-2.1-or-later), Aurora FEX Wine
+# Shipped: Wine's ntdll.so, winepulse.so and patches (LGPL-2.1-or-later), Aurora FEX Wine
 # DLLs/Unix libraries (MIT/Apache-2.0/BSL-1.0/BSD-3-Clause/GPL-2.0-only),
-# prepare-proton.py and packaging (MIT). GE's own files are downloaded by each user.
+# prepare-proton.py, arm64x.py and packaging (MIT). GE's own files are downloaded by each user.
 license=('LGPL-2.1-or-later' 'MIT' 'Apache-2.0' 'BSL-1.0' 'BSD-3-Clause' 'GPL-2.0-only')
 depends=('glibc' 'libpulse' 'systemd-libs' 'alsa-lib' 'python' 'coreutils' 'ca-certificates')
 makedepends=('autoconf' 'bison' 'flex' 'perl' 'python' 'pkgconf' 'clang' 'lld' 'llvm' 'patchelf'
@@ -58,6 +58,7 @@ source+=(
   wine-pulse-cap-8ch.patch
   README.md
   prepare-proton.py
+  arm64x.py
 )
 sha256sums=(
   '948957ea8929b8a1b444c8b9278f87b7cba0006ccfee51cd551ab69555c34265'
@@ -81,11 +82,12 @@ sha256sums=(
   '34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162'
   '5fc790f1e6ca1502a2ce41ef2693264b7e371116d77bfc1da8b27e714d06d1d0'
   'd514445e22794261560ef0109710f08449e0a145c92843049f71079c2c1fb6d2'
-  '36fc75f5654f43261fccf2536f2701f0c7bc733d595b83d22c5f0061454416fb'
+  'a79a9c39a530d95132383ec0488f5a257789299ef77546323fece000c83dfd60'
   '618d130c651d2c556c52e2ac8ef2f7215a50c3203f72cff17764553413ccd797'
   '3427e2a3e073f2ad811a22c44875a33cc73345e7d1cbd63bc1d83b0ea56ba0fb'
-  '684ee3d18c908dd77bfb5fac05dd78a3ae7d4db6343424f862ba1d0b835f46e3'
-  'd1a85e080e823410c7b6a4434d33a6c25b5efd344dd124f0fb9e8bad9cd3194e'
+  '0cfed8abfea070c0f89bbbd7ce47a1a6ff490fdd8fa377516f8c6b9e50313670'
+  'bf17023a1d537ba43f001db3bea578ea6c2912df85050055e2b04411b0520989'
+  'aaf3f1026eba09ea96cb951c56d559b4a096745fae8f4e6fd847e4e1c38cccd9'
 )
 noextract=(
   'GE-Proton11-9-aarch64.tar.gz'
@@ -161,6 +163,8 @@ package() {
   install -m755 "$fex_wine/aarch64-windows/libarm64ecfex.dll" "$destination/fex/aarch64-windows/libarm64ecfex.dll"
   install -m755 "$fex_wine/aarch64-windows/libwow64fex.dll" "$destination/fex/aarch64-windows/libwow64fex.dll"
   install -m755 "$srcdir/prepare-proton.py" "$destination/prepare-proton.py"
+  install -m644 "$srcdir/arm64x.py" "$destination/arm64x.py"
+  python "$srcdir/verify-proton.py" --arm64x "$srcdir/bundle/files/lib/wine/aarch64-windows" "$srcdir/arm64x.json"
   python - "$destination" "$srcdir/GE-Proton11-9-aarch64.tar.gz" "$_fex_commit" "$_llvm_mingw_archive" "${_fex_bundled[@]}" <<'PY'
 import hashlib, json, pathlib, sys
 destination = pathlib.Path(sys.argv[1])
@@ -198,7 +202,8 @@ replacements = {
     },
 }
 manifest = {
-    "schema": 1,
+    "schema": 2,
+    "arm64x": json.loads((archive.parent / "arm64x.json").read_text()),
     "revision": destination.name,
     "ge_commit": "01bfbf67b35418fdd705f2be09e0bfb43eece24b",
     "wine_commit": "981e2f0b9007fd70a6e0ed6119cb18f4164e26f9",
@@ -222,6 +227,7 @@ inputs = [
     "e813ca5771658b00875924ab88d525322e50d39f.patch",
     "vk.xml",
     "video.xml",
+    "wine-pulse-cap-8ch.patch",
     llvm_mingw_archive,
     f"fex-{fex_commit}.tar.gz",
 ]
