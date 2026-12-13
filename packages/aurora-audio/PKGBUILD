@@ -1,12 +1,12 @@
 pkgbase=aurora-audio
 pkgname=('aurora-audio' 'aurora-audio-legacy-speakers')
 pkgver=4.1.aurora2
-pkgrel=28
+pkgrel=29
 pkgdesc='Aurora Apple Silicon PipeWire/WirePlumber microphone, jack and card profiles (speakers: speakerguardd v2)'
 arch=('any')
 url='https://github.com/aurora-silicon/asahi-audio'
 license=('MIT')
-_commit=d5b3dcdbc25aa2aef29f973ba2c57bc3d1264f2d
+_commit=5c213d0323b8fdc298e44f91ca46b512ec4a7b1d
 makedepends=('make' 'patch' 'python')
 # speakerguardd v2 drives every Mac's speakers from the Mac's own tuning:
 # aurora-audio installs no speaker graph, speaker FIR or raw speaker volume
@@ -16,7 +16,7 @@ source=("aurora-audio-${_commit}.tar.gz::https://codeload.github.com/aurora-sili
         90-aurora-audio.conf aurora-audio.hook 0001-install-no-speaker-graphs.patch
         99-aurora-speaker-irq.conf 90-aurora-max-quantum.conf aurora-speaker-stack aurora-speaker-stack.8 README.md
         0002-legacy-speakers-restore-plan-a-boards.patch gen-legacy-speakers.py)
-sha256sums=('cd94ad0cd2329c90414cd222b089e52bf200d2513cf7d473c6244180810f7188'
+sha256sums=('ac183de27bf6c6be88fc0e11cbf5a7f0d82925938b82170ec138fc035cedda1a'
             '51aa32a5520783b65c972e9721a571a7a47b802f0b278b5c9a3ff9fbc4885fa7'
             'a39355d15c1cfd16372d0921313c80def045c6524b6938d3c041551a322e7953'
             '60d98387bf0eca7fd942ea779548314c02041397fe8075355a19f9c5dd07f0b8'
