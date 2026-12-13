@@ -93,6 +93,20 @@ class FlatpakGlHelperTests(unittest.TestCase):
         path = self.state / 'installed'
         return path.read_text().split() if path.exists() else []
 
+    def test_loader_priority_and_admin_override(self):
+        self.ship_icd('asahi_icd.aarch64.json')
+        gl = '/usr/lib/aarch64-linux-gnu/GL'
+        self.assert_success('enable')
+        lines = self.overrides.read_text().splitlines()
+        self.assertIn(f'LD_LIBRARY_PATH={gl}/aurora/lib/mesa:/app/lib', lines)
+        self.assertTrue(any(line.startswith(f'LIBGL_DRIVERS_PATH={gl}/aurora/lib/dri:{gl}/lib/dri')
+                            for line in lines))
+        self.overrides.write_text('[Environment]\nLD_LIBRARY_PATH=/custom\nLIBGL_DRIVERS_PATH=/custom/dri\n')
+        self.assert_success('enable')
+        lines = self.overrides.read_text().splitlines()
+        for key, value in [('LD_LIBRARY_PATH', '/custom'), ('LIBGL_DRIVERS_PATH', '/custom/dri')]:
+            self.assertEqual([line for line in lines if line.startswith(key + '=')], [key + '=' + value])
+
     def test_enable_then_disable(self):
         self.assertEqual(self.run_helper('enable').returncode, 0)
         self.assertEqual(self.installed(), [f'{ID}/aarch64/25.08', f'{ID}/aarch64/26.08'])

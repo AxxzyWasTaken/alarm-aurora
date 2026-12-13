@@ -60,12 +60,20 @@ ctxr_window() {
 # systemd's stub with each section added at the next SectionAlignment boundary after the last.
 build_uki() {
   local out=$1 kernel=$2 initramfs=$3 release=$4 align offset size name file work args=()
+  local align_hex offset_hex last_size_hex last_vma_hex
   work=$(mktemp -d) || return 1
   printf '%s' "$release" > "$work/uname"
   printf '%s\n\0' "$cmdline" > "$work/cmdline"
   { printf 'VERSION_ID=%s\n' "$release"; grep -v '^VERSION_ID=' "$os_release"; } > "$work/osrel"
-  align=$(LC_ALL=C objdump -p "$uki_stub" | awk '/SectionAlignment/ { print strtonum("0x" $2) }')
-  offset=$(LC_ALL=C objdump -h "$uki_stub" | awk 'NF == 7 { s = strtonum("0x" $3); v = strtonum("0x" $4) } END { print s + v }')
+  align_hex=$(LC_ALL=C objdump -p "$uki_stub" | awk '/SectionAlignment/ { print $2 }')
+  offset_hex=$(LC_ALL=C objdump -h "$uki_stub" | awk 'NF == 7 { s = $3; v = $4 } END { if (s != "" && v != "") print s, v }')
+  read -r last_size_hex last_vma_hex <<< "$offset_hex"
+  align_hex=${align_hex#0[xX]}
+  last_size_hex=${last_size_hex#0[xX]}
+  last_vma_hex=${last_vma_hex#0[xX]}
+  [[ $align_hex =~ ^[0-9a-fA-F]+$ && $last_size_hex =~ ^[0-9a-fA-F]+$ && $last_vma_hex =~ ^[0-9a-fA-F]+$ ]] || { rm -rf "$work"; return 1; }
+  align=$(( 16#$align_hex ))
+  offset=$(( 16#$last_size_hex + 16#$last_vma_hex ))
   [[ $align =~ ^[1-9][0-9]*$ && $offset =~ ^[0-9]+$ ]] || { rm -rf "$work"; return 1; }
   for name in osrel:"$work/osrel" uname:"$work/uname" cmdline:"$work/cmdline" linux:"$kernel" initrd:"$initramfs"; do
     file=${name#*:} name=.${name%%:*}
