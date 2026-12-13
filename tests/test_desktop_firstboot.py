@@ -31,6 +31,9 @@ class DesktopFirstBootTests(unittest.TestCase):
     def test_each_desktop_installs_its_owner_setup_and_the_splash(self):
         self.assertIn('plasma-setup', profile_packages('arch-kde'))
         self.assertIn('gnome-initial-setup', profile_packages('arch-gnome'))
+        self.assertIn('gnome-extensions-app', profile_packages('arch-gnome'))
+        self.assertNotIn('gnome-extensions-app', profile_packages('arch-kde'))
+        self.assertNotIn('gnome-extensions-app', re.search(r'(?s)^packages=\((.*?)\)\n', BUILD_IMAGE, re.M).group(1).split())
         for profile in ('arch-kde', 'arch-gnome'):
             self.assertIn('plymouth', profile_packages(profile))
             self.assertIn('plymouth-theme-aurora', profile_packages(profile))
