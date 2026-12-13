@@ -215,7 +215,7 @@
  		    { NULL },
 --- a/test/test-touchpad.c
 +++ b/test/test-touchpad.c
-@@ -5625,30 +5625,179 @@
+@@ -5625,30 +5625,217 @@
  END_TEST
  
  static struct litest_device *
@@ -298,6 +298,44 @@
 +	litest_assert_empty_queue(li);
 +	litest_touch_move_to(pad, 0, 42, 50, 55, 50, 24);
 +	litest_assert_only_typed_events(li, LIBINPUT_EVENT_POINTER_MOTION);
++	litest_touch_up(pad, 0);
++	litest_keyboard_key(kbd, KEY_A, false);
++	litest_assert_only_typed_events(li, LIBINPUT_EVENT_KEYBOARD_KEY);
++	litest_device_destroy(kbd);
++	litest_device_destroy(pad);
++}
++END_TEST
++
++START_TEST(touchpad_apple_pro_interior_palms)
++{
++	struct litest_device *pad = apple_test_pad(BUS_HOST, true, 0);
++	struct libinput *li = pad->libinput;
++	struct litest_device *kbd = dwt_init_paired_keyboard(li, pad);
++
++	litest_drain_events(li);
++	litest_keyboard_key(kbd, KEY_A, true);
++	litest_assert_only_typed_events(li, LIBINPUT_EVENT_KEYBOARD_KEY);
++
++	/* Hands about 39 mm in from either side and 31 mm below the
++	 * keyboard edge. No tool label, and below the size palm cutoff.
++	 * Both contacts narrow as the hands roll while typing. */
++	litest_push_event_frame(pad);
++	for (int i = 0; i < 2; i++) {
++		litest_touch_down(pad, i, i ? 75 : 25, 32);
++		litest_event(pad, EV_ABS, ABS_MT_TOUCH_MAJOR, 1400);
++		litest_event(pad, EV_ABS, ABS_MT_WIDTH_MAJOR, 2400);
++	}
++	litest_pop_event_frame(pad);
++	litest_dispatch(li);
++	litest_touch_move_two_touches(pad, 25, 32, 75, 32, 0, 12, 16);
++	litest_assert_empty_queue(li);
++
++	/* A third, deliberate finger can still point between the hands. */
++	litest_touch_down(pad, 2, 48, 60);
++	litest_touch_move_to(pad, 2, 48, 60, 58, 60, 20);
++	litest_assert_only_typed_events(li, LIBINPUT_EVENT_POINTER_MOTION);
++	litest_touch_up(pad, 2);
++	litest_touch_up(pad, 1);
 +	litest_touch_up(pad, 0);
 +	litest_keyboard_key(kbd, KEY_A, false);
 +	litest_assert_only_typed_events(li, LIBINPUT_EVENT_KEYBOARD_KEY);
@@ -401,12 +439,13 @@
  START_TEST(touchpad_apple_rest_resume)
  {
  	struct litest_device *pad = apple_typing_pad(true);
-@@ -8583,6 +8732,10 @@
+@@ -8583,6 +8770,11 @@
  	litest_add(touchpad_dwtp_config_default_timeout, LITEST_TOUCHPAD, LITEST_ANY);
  	litest_add(touchpad_dwtp_config_default_on, LITEST_TOUCHPAD, LITEST_ANY);
  	litest_add(touchpad_dwtp_config_default_off, LITEST_ANY, LITEST_TOUCHPAD);
 +	litest_add_no_device(touchpad_apple_wide_tool);
 +	litest_add_no_device(touchpad_apple_pro_scroll);
++	litest_add_no_device(touchpad_apple_pro_interior_palms);
 +	litest_add_no_device(touchpad_apple_slow_recovery);
 +	litest_add_no_device(touchpad_apple_palm_button);
  	litest_add_no_device(touchpad_apple_rest_resume);
