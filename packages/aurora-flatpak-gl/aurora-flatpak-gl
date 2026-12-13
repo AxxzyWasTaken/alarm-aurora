@@ -5,14 +5,12 @@
 #          packaged OSTree repository (system installation, pinned so
 #          "flatpak uninstall --unused" keeps it), and set the system-wide
 #          Flatpak override that points the Vulkan loader, glvnd and the DRI
-#          loader at the merged GL driver files.
+#          loader at Aurora Mesa, ahead of app-bundled drivers.
 # disable: undo all of that. Override keys an administrator has changed are
 #          left alone.
 #
-# The override paths are the GL extension point's merged directories, not a
-# single extension's. GL.aurora has a higher priority than GL.default, so it
-# owns those file names whenever it is installed for the app's runtime; for a
-# runtime branch it was not built for, the same paths fall back to GL.default.
+# EGL and Vulkan use merged manifests. For DRI, try the extension first,
+# then the merged directory for branches without Aurora Mesa.
 set -u
 repo=${AURORA_FLATPAK_GL_REPO:-/usr/share/aurora-flatpak-gl/repo}
 remote=aurora-gl
@@ -33,7 +31,11 @@ env_vk_new="VK_DRIVER_FILES=$gl/vulkan/icd.d/aurora_icd.aarch64.json:$gl/vulkan/
 env_vk_new_unmasked=$(vk_line aurora_icd.aarch64.json)
 env_vk_old=$(vk_line asahi_icd.aarch64.json)
 env_egl="__EGL_VENDOR_LIBRARY_FILENAMES=$gl/glvnd/egl_vendor.d/50_mesa.json"
-env_dri="LIBGL_DRIVERS_PATH=$gl/lib/dri"
+# Flatpak searches /app/lib before runtime extensions in ld.so.cache.
+# Prefer only Mesa's driver libraries, not the SDK's LLVM or unrelated DSOs.
+env_ld="LD_LIBRARY_PATH=$gl/aurora/lib/mesa:/app/lib"
+old_dri="LIBGL_DRIVERS_PATH=$gl/lib/dri"
+env_dri="LIBGL_DRIVERS_PATH=$gl/aurora/lib/dri:$gl/lib/dri"
 
 repo_refs() {
   local d=$repo/refs/heads/runtime/$id/aarch64
@@ -127,15 +129,12 @@ enable() {
   done
   local line key env_vk
   if env_vk=$(installed_vk_line); then
-    for line in "$env_vk" "$env_egl" "$env_dri"; do
+    for line in "$env_vk" "$env_egl" "$env_dri" "$env_ld"; do
       key=${line%%=*}
-      # An administrator's explicit loader choice wins over packaged policy;
-      # a Vulkan line this script wrote for another ICD name is replaced.
-      if [ -f "$overrides" ] && grep -q "^$key=" "$overrides"; then
-        if [ "$key" != VK_DRIVER_FILES ] ||
-           grep "^$key=" "$overrides" | grep -qvxF -e "$env_vk_new" -e "$env_vk_new_unmasked" -e "$env_vk_old"; then
-          continue
-        fi
+      # Upgrade only known package values. Leave administrator choices alone.
+      if [ -f "$overrides" ] && grep "^$key=" "$overrides" |
+         grep -qvxF -e "$env_vk_new" -e "$env_vk_new_unmasked" -e "$env_vk_old" -e "$old_dri"; then
+        continue
       fi
       flatpak override --system --env="$line" || rc=1
     done
@@ -157,7 +156,7 @@ remove_overrides() {
   # Check the redirection separately: a shell open failure can also return 1,
   # whereas grep returning 1 means the filter validly selected no lines.
   if exec {output_fd}>"$tmp"; then
-    grep -vxF -e "$env_vk_new" -e "$env_vk_new_unmasked" -e "$env_vk_old" -e "$env_egl" -e "$env_dri" "$overrides" >&"$output_fd" || filter_rc=$?
+    grep -vxF -e "$env_vk_new" -e "$env_vk_new_unmasked" -e "$env_vk_old" -e "$env_egl" -e "$env_dri" -e "$old_dri" -e "$env_ld" "$overrides" >&"$output_fd" || filter_rc=$?
     exec {output_fd}>&- || filter_rc=2
   else
     filter_rc=2
