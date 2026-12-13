@@ -23,6 +23,8 @@ FILES = (
     'org.gnome.shell.extensions.aurora-topbar.gschema.xml',
     'aurora-gnome-topbar-enable',
     'aurora-gnome-topbar-enable.service',
+    '60-aurora-topbar-gdm.dconf',
+    '60-aurora-topbar-gdm.locks',
 )
 
 
@@ -40,7 +42,17 @@ class AuroraGnomeTopbarTests(unittest.TestCase):
 
         unit = (PKG / 'aurora-gnome-topbar-enable.service').read_text()
         self.assertIn('ExecStart=/usr/lib/aurora-gnome-topbar-enable', unit)
-        self.assertIn('Before=org.gnome.Shell@wayland.service', unit)
+        self.assertIn('org.gnome.Shell@user.service', unit)
+        self.assertIn('org.gnome.Shell@gdm.service', unit)
+        self.assertIn('ConditionPathExists=!%E/aurora-topbar-enabled', unit)
+
+        gdm_dconf = (PKG / '60-aurora-topbar-gdm.dconf').read_text()
+        self.assertIn('disable-user-extensions=false', gdm_dconf)
+        self.assertIn("enabled-extensions=['aurora-topbar@aurorasilicon.org']", gdm_dconf)
+
+        gdm_locks = (PKG / '60-aurora-topbar-gdm.locks').read_text()
+        self.assertIn('/org/gnome/shell/disable-user-extensions', gdm_locks)
+        self.assertIn('/org/gnome/shell/enabled-extensions', gdm_locks)
 
         build_img = (ROOT / 'scripts' / 'build-image').read_text()
         self.assertIn('aurora-gnome-topbar', build_img)
