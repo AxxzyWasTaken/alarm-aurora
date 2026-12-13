@@ -1,0 +1,6 @@
+# Enable Aurora Top Bar on the GDM login screen so the greeter clock stays
+# clear of display cutouts (notch / PROLED pill) even if a prior shell
+# failure wrote disable-user-extensions=true to GDM's user dconf store.
+[org/gnome/shell]
+disable-user-extensions=false
+enabled-extensions=['aurora-topbar@aurorasilicon.org']
