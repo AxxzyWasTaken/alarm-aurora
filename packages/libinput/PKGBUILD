@@ -2,14 +2,14 @@
 # Contributor: Andreas Radke <andyrtr@archlinux.org>
 
 # Based on Arch Linux packaging/packages/libinput at 1.32.0-2.
-# Keep both splits in sync with ALARM. Rebase the downstream patch on updates.
+# Keep both splits in sync with ALARM. Rebase the downstream patches on updates.
 pkgbase=libinput
 pkgname=(
   libinput
   libinput-tools
 )
 pkgver=1.32.0
-pkgrel=2.1
+pkgrel=2.2
 pkgdesc="Input device management and event handling library"
 url="https://wayland.freedesktop.org/libinput/doc/latest/"
 arch=(aarch64)
@@ -44,16 +44,19 @@ checkdepends=(
 source=(
   "https://gitlab.freedesktop.org/libinput/libinput/-/archive/$pkgver/libinput-$pkgver.tar.gz"
   0001-apple-landing.patch
+  0002-apple-typing.patch
   test-apple-landing.c
 )
 sha256sums=(
   '7dd6c1ca964c86eb6810ccd6639cda634e68bdca43bf3afec39e94e942fac8d4'
   '04d64d49efcfbb015e5355f4363435aa842a3f68bfab18e242ae0112e27c6df1'
-  '163cf5ae77c0173515dbe81fda360afe4602866c2977d81e2095db7180271b65'
+  'fa28561166380123191e9a0749b08ed11f88d918963a7684d0e9f0d7e53ddf60'
+  '0c3b5ed8f1112cc4cd49ab445b8c0fdeaf19b403a4db6cf346706f966ae15b24'
 )
 
 prepare() {
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0001-apple-landing.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0002-apple-typing.patch
 }
 
 build() {

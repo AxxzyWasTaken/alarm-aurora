@@ -37,4 +37,35 @@ int main(void)
 	assert(apple_hold_landing(&s, 51999, 2.5, 40, 120, 80, 2272, 600, 1, false));
 	assert(!apple_hold_landing(&s, 52000, 2.5, 40, 120, 80, 2272, 600, 1, false));
 	assert(!s.pending);
+
+	/* Reject jitter, a single jump, slow drift and direction reversals. */
+	struct apple_typing t;
+#define stroke(start, us, x, width, touch, palm) \
+	apple_typing_stroke(&t, start, us, x, 10, width, touch, palm)
+	assert(!stroke(true, 0, 0, 0, 200, false));
+	assert(!stroke(false, 8000, 5, 0, 200, false));
+	assert(!stroke(false, 16000, 5.1, 0, 200, false));
+	assert(!stroke(false, 24000, 5.0, 0, 200, false));
+	assert(!stroke(false, 200000, 6, 0, 200, false));
+	assert(!stroke(false, 260000, 7, 0, 200, false));
+	assert(!stroke(false, 320000, 8, 0, 200, false));
+	assert(!stroke(false, 380000, 9, 0, 200, false));
+	assert(!stroke(false, 388000, 8, 0, 200, false));
+	assert(!stroke(false, 396000, 10, 0, 200, false));
+	assert(!stroke(false, 404000, 12, 0, 200, false));
+
+	/* Size or tool evidence survives narrowing, until slot reuse. */
+	for (int i = 0; i < 3; i++) {
+		assert(!stroke(true, 0, 0, 0, 200, false));
+		assert(!stroke(false, 8000, 1, i == 0 ? 2040 : 0,
+			       i == 1 ? 1360 : 200, i == 2));
+		assert(!stroke(false, 16000, 2, 0, 200, false));
+		assert(!stroke(false, 24000, 3, 0, 200, false));
+	}
+
+	assert(!stroke(true, 0, 0, 0, 200, false));
+	assert(!stroke(false, 8000, 1, 0, 200, false));
+	assert(!stroke(false, 16000, 2, 0, 200, false));
+	assert(stroke(false, 24000, 2.5, 0, 200, false));
+#undef stroke
 }
