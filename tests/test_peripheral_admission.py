@@ -265,6 +265,8 @@ class PeripheralAdmissionTests(unittest.TestCase):
         self.assertIn("'aurora-firmware.hook'", pkgbuild)
         self.assertIn('install -Dm644 aurora-firmware.hook "$pkgdir/usr/share/libalpm/hooks/95-aurora-firmware.hook"',
                       pkgbuild)
+        self.assertRegex(pkgbuild, r"(?m)^conflicts=\('asahi-fwextract' 'aurora-fwextract'\)$")
+        self.assertRegex(pkgbuild, r"(?m)^replaces=\('asahi-fwextract' 'aurora-fwextract'\)$")
 
     def test_failed_firmware_handoff_still_admits_input(self):
         with tempfile.TemporaryDirectory() as temporary:
