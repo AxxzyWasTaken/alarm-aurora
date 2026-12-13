@@ -29,6 +29,8 @@ mkdir -p "$work/install"
 # GLIBCXX symbol floor (Release introduces newer GLIBCXX symbols on newer GCC).
 cmake -S "$fex_src/Source/Windows/UnixLib" -B "$work/unix" -G Ninja \
   -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--as-needed" \
   -DCMAKE_SYSTEM_NAME=Linux \
   -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
   -DCMAKE_CXX_COMPILER="$unix_cxx" \
