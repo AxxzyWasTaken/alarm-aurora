@@ -1,14 +1,14 @@
 # x86 payload for the aarch64 FEX host. CI builds this recipe on x86_64 Arch.
 pkgname=mesa-aurora-fex-guest
 epoch=1
-pkgver=26.3.0_devel.202612070125.73256d5c5e0
+pkgver=27.0.0_devel.202612122303.a4a28276bee
 pkgrel=1
 pkgdesc='Aurora Mesa x86_64 and i686 graphics layer for the FEX guest'
 arch=('any')
 url='https://github.com/aurora-silicon/mesa'
 license=('MIT')
-_commit=73256d5c5e0b4b68b30fd657dd789994744019ec
-_sha256=86346f143630109e187bb2e1469d33d2bfab2a2f725369b59976740079f90ad2
+_commit=a4a28276bee9be8ddcc8641e11a5c2d94090a121
+_sha256=b85f5c07e42c1e1b6aba9147476318c50e8bdb871c7f2189c1e8a6540fbf174f
 makedepends=('meson' 'ninja' 'gcc-libs' 'gcc' 'lib32-gcc-libs' 'lib32-glibc' 'clang' 'llvm' 'libclc'
              'spirv-llvm-translator' 'spirv-tools' 'glslang' 'rust' 'rust-bindgen' 'cbindgen'
              'python-mako' 'python-yaml' 'python-packaging' 'python-ply' 'python-pycparser'
@@ -23,15 +23,24 @@ makedepends=('meson' 'ninja' 'gcc-libs' 'gcc' 'lib32-gcc-libs' 'lib32-glibc' 'cl
 source=("mesa-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/mesa/tar.gz/$_commit"
         aurora-fex-mesa.service
         60-aurora-fex-mesa-upgrade.hook
-        0001-radv-amdgpu-pad-page-cpu-page-size.patch)
-sha256sums=('86346f143630109e187bb2e1469d33d2bfab2a2f725369b59976740079f90ad2' 'bb5094ed9c5377aae62925f57c7f3c3f75bd3d64b2cd70647277398bc4aa19f3'
+        0001-radv-amdgpu-pad-page-cpu-page-size.patch
+        graphics_provider.json)
+sha256sums=('b85f5c07e42c1e1b6aba9147476318c50e8bdb871c7f2189c1e8a6540fbf174f' 'bb5094ed9c5377aae62925f57c7f3c3f75bd3d64b2cd70647277398bc4aa19f3'
             'acd1e005a05bd8e229300a846863b6fcb3c29f389d66d9c8b903cb5d70913503'
-            '93a9986aadcd0958a52630761369a3d7df40968c29a2912f20292dbb8c5d9739')
+            'ab3635d3d82eff51be6672baeec62c5f870f8f58e5d82fe473ad79ccc3312f03'
+            'ee9a8cdc6c19a194246c4e8695245ec84a72d85e5c907278a9c82a73cc44c8e7')
 # The embedded x86 layer is not linked against the host's libraries.
 options=('!strip' '!debug')
 install=mesa-aurora-fex-guest.install
 
 prepare() {
+  # The guest Expat predates 2.9. Use Mesa's existing compatibility
+  # wrappers even when building on Arch with newer headers.
+  local file
+  for file in "mesa-$_commit"/src/{util/xmlconfig.c,intel/decoder/intel_decoder.c}; do
+    [[ $(grep -Ec '^#(el)?if XML_MAJOR_VERSION == 2 && XML_MINOR_VERSION < 9$' "$file") == 1 ]] || return 1
+    sed -i 's/XML_MAJOR_VERSION == 2 && XML_MINOR_VERSION < 9$/XML_MAJOR_VERSION == 2/' "$file" || return 1
+  done
   patch -d "mesa-$_commit" -Np1 -i "$srcdir/0001-radv-amdgpu-pad-page-cpu-page-size.patch"
 }
 build() {
@@ -41,7 +50,7 @@ build() {
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH
   local common=(--prefix=/usr --buildtype=release -Db_ndebug=true --wrap-mode=nodownload
     -Dplatforms=x11,wayland -Dgallium-drivers=asahi,radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe -Dvulkan-drivers=asahi,amd,intel,intel_hasvk
-    -Damd-use-llvm=false -Ddraw-use-llvm=false
+    -Damd-options= -Ddraw-use-llvm=false
     -Dvulkan-layers= -Dglx=dri -Degl=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled
     -Dglvnd=enabled -Dgallium-rusticl=false -Dbuild-tests=false -Dvalgrind=disabled
     -Dvideo-codecs= -Dmicrosoft-clc=disabled -Dlibunwind=disabled -Dlmsensors=disabled)
@@ -56,7 +65,7 @@ build() {
   local drivers=(-Dllvm=disabled -Dspirv-tools=disabled -Dmesa-clc=system
     -Dprecomp-compiler=system --native-file tools.ini)
   PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig:/usr/share/pkgconfig \
-    meson setup b64 "${common[@]}" "${drivers[@]}" --libdir=lib64
+    meson setup b64 "${common[@]}" "${drivers[@]}" --libdir=lib
   ninja -C b64 -j"${OMARCHY_BUILD_JOBS:-10}"
   cat > i686.cross <<'EOF'
 [binaries]
@@ -73,19 +82,24 @@ cpu_family = 'x86'
 cpu = 'i686'
 endian = 'little'
 EOF
-  meson setup b32 "${common[@]}" "${drivers[@]}" --libdir=lib --cross-file i686.cross
+  meson setup b32 "${common[@]}" "${drivers[@]}" --libdir=lib32 --cross-file i686.cross
   ninja -C b32 -j"${OMARCHY_BUILD_JOBS:-10}"
   DESTDIR="$srcdir/layer" meson install -C b64 --no-rebuild
   DESTDIR="$srcdir/layer" meson install -C b32 --no-rebuild
 }
 
 check() {
-  local bits directory binary dependencies
+  local bits directory binary dependencies symbols icd vulkan icd_file
   for bits in 64 32; do
-    directory=lib64
-    [[ $bits == 64 ]] || directory=lib
+    # The guest is an Arch root: x86_64 in usr/lib, i686 in usr/lib32.
+    directory=lib
+    [[ $bits == 64 ]] || directory=lib32
+    # Mesa renames libvulkan_asahi.so to libvulkan_aurora.so; check whichever it built.
+    vulkan=$srcdir/layer/usr/$directory/libvulkan_aurora.so
+    [[ -e $vulkan ]] || vulkan=$srcdir/layer/usr/$directory/libvulkan_asahi.so
     for binary in "$srcdir/layer/usr/$directory/"libgallium-*.so \
-                  "$srcdir/layer/usr/$directory/libvulkan_asahi.so"; do
+                  "$vulkan" \
+                  "/usr/$directory/libdisplay-info.so.3"; do
       readelf -h "$binary" | grep -q "Class:.*ELF$bits" || return 1
       if [[ $bits == 64 ]]; then
         readelf -h "$binary" | grep -q 'Machine:.*X86-64' || return 1
@@ -94,7 +108,19 @@ check() {
       fi
     done
   done
+  [[ ! -e $srcdir/layer/usr/lib64 ]] || { echo 'usr/lib64 would shadow the guest root' >&2; return 1; }
+  for icd in x86_64:/usr/lib i686:/usr/lib32; do
+    icd_file=$srcdir/layer/usr/share/vulkan/icd.d/aurora_icd.${icd%%:*}.json
+    [[ -e $icd_file ]] || icd_file=$srcdir/layer/usr/share/vulkan/icd.d/asahi_icd.${icd%%:*}.json
+    grep -Eq "\"library_path\": \"${icd#*:}/libvulkan_(aurora|asahi)\.so\"" "$icd_file" || return 1
+  done
+  python -c 'import json, sys; json.load(open(sys.argv[1]))["graphics_provider_v0"]' \
+    "$srcdir/graphics_provider.json" || return 1
   while IFS= read -r -d '' binary; do
+    symbols=$(readelf --dyn-syms --wide "$binary") || return 1
+    if grep -E 'UND +XML_GetCurrent(LineNumber|ColumnNumber|ByteIndex)64(@|$)' <<<"$symbols"; then
+      echo "Guest Expat lacks this 2.9 API: $binary" >&2; return 1
+    fi
     dependencies=$(readelf -d "$binary") || return 1
     if grep -E 'NEEDED.*(libLLVM|libSPIRV-Tools|libsensors|libunwind)' <<<"$dependencies"; then
       echo "Guest driver needs a release-specific runtime: $binary" >&2; return 1
@@ -107,9 +133,15 @@ package() {
   local layer="$pkgdir/usr/share/guestos/aurora-fex-mesa-layer"
   install -d "$layer" "$pkgdir/usr/share/guestos/aurora-fex-mesa"
   cp -a "$srcdir/layer/usr" "$layer/"
-  rm -rf "$layer/usr/include" "$layer/usr/lib64/pkgconfig" "$layer/usr/lib/pkgconfig"
+  rm -rf "$layer/usr/include" "$layer/usr/lib/pkgconfig" "$layer/usr/lib32/pkgconfig"
+  # The guest root has no libdisplay-info, which libvulkan_asahi needs.
+  cp -L /usr/lib/libdisplay-info.so.3 "$layer/usr/lib/"
+  cp -L /usr/lib32/libdisplay-info.so.3 "$layer/usr/lib32/"
+  # Steam's pressure-vessel takes the provider's library and DRI paths from here.
+  install -Dm644 graphics_provider.json "$layer/graphics_provider.json"
   printf '%s\n' "$_commit" > "$layer/.aurora-mesa-commit"
   install -Dm644 60-aurora-fex-mesa-upgrade.hook "$pkgdir/usr/share/libalpm/hooks/60-aurora-fex-mesa-upgrade.hook"
   install -Dm644 aurora-fex-mesa.service "$pkgdir/usr/lib/systemd/system/aurora-fex-mesa.service"
   install -Dm644 "mesa-$_commit/docs/license.rst" "$pkgdir/usr/share/licenses/$pkgname/license.rst"
+  install -Dm644 /usr/share/licenses/libdisplay-info/LICENSE "$pkgdir/usr/share/licenses/$pkgname/libdisplay-info-LICENSE"
 }

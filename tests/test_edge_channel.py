@@ -364,6 +364,18 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(result['files']['kernelImageSHA256'], 'sha256:' + hashlib.sha256(b'kernel image').hexdigest())
         self.assertEqual(result['files']['mesaDsoSHA256'], 'sha256:' + hashlib.sha256(b'mesa dso').hexdigest())
 
+    def test_proof_hashes_the_renamed_vulkan_driver(self):
+        # Mesa renames libvulkan_asahi.so to libvulkan_aurora.so; the new name wins.
+        self.write_conf(edgelib.seal(edgelib.add_sections(PACMAN, 'testing-20261121.1', 'edge-20261121.1'),
+                                     'testing-20261121.1', 'edge-20261121.1'))
+        (self.root / 'usr/lib/libvulkan_aurora.so').write_bytes(b'aurora dso')
+        for present in ('both', 'new only'):
+            with self.subTest(present=present):
+                result = proof.proof(self.root, 'arch-kde', 'edge-20261121.1', self.sources)
+                self.assertEqual(result['files']['mesaDsoSHA256'],
+                                 'sha256:' + hashlib.sha256(b'aurora dso').hexdigest())
+                (self.root / 'usr/lib/libvulkan_asahi.so').unlink(missing_ok=True)
+
     def test_an_image_without_the_overlay_first_has_no_proof(self):
         self.write_conf(edgelib.seal(edgelib.add_sections(PACMAN, 'testing-20261121.1', None), 'testing-20261121.1', None))
         with self.assertRaisesRegex(ValueError, 'Edge feed'):

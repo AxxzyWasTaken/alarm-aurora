@@ -1,0 +1,121 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Aurora's Stage 2 updater for Arch Linux ARM. The logic is fedora-aurora's
+# bootchain.py; bootchain_arch.py gives it Arch's paths. See docs/updates.md.
+set -euo pipefail
+# shellcheck disable=SC1091
+[[ ! -f /etc/default/update-m1n1 ]] || source /etc/default/update-m1n1
+# shellcheck disable=SC1091
+[[ ! -f /etc/default/update-aura ]] || source /etc/default/update-aura
+if [[ -n ${AURA_UPDATE_DISABLED+x} ]]; then
+    [[ -z $AURA_UPDATE_DISABLED ]] || exit 0
+elif [[ -n ${M1N1_UPDATE_DISABLED:-} ]]; then
+    exit 0
+fi
+
+if [[ -n ${AURA:-} ]]; then
+    M1N1=$AURA
+elif [[ -z ${M1N1:-} ]]; then
+    if [[ -n ${SOURCE:-} ]]; then
+        if [[ -f $SOURCE/aura.bin && -s $SOURCE/aura.bin ]]; then
+            M1N1=$SOURCE/aura.bin
+        else
+            M1N1=$SOURCE/m1n1.bin
+        fi
+    elif [[ -f /usr/lib/aurora-boot/aura.bin && -s /usr/lib/aurora-boot/aura.bin ]]; then
+        M1N1=/usr/lib/aurora-boot/aura.bin
+    else
+        # LEGACY-ASAHI(2027-02-28): aura packages before /usr/lib/aurora-boot install here.
+        M1N1=/usr/lib/asahi-boot/m1n1.bin
+    fi
+fi
+if [[ -z ${U_BOOT:-} ]]; then
+    if [[ -n ${SOURCE:-} ]]; then
+        U_BOOT=$SOURCE/u-boot-nodtb.bin
+    elif [[ -f /usr/lib/aurora-boot/u-boot-nodtb.bin && -s /usr/lib/aurora-boot/u-boot-nodtb.bin ]]; then
+        U_BOOT=/usr/lib/aurora-boot/u-boot-nodtb.bin
+    else
+        # LEGACY-ASAHI(2027-02-28): uboot-aurora before /usr/lib/aurora-boot installs here.
+        U_BOOT=/usr/lib/asahi-boot/u-boot-nodtb.bin
+    fi
+fi
+export M1N1 U_BOOT
+if [[ -z ${CONFIG:-} ]]; then
+    if [[ -f /etc/aura.conf ]]; then
+        CONFIG=/etc/aura.conf
+    else
+        # LEGACY-ASAHI(2027-02-28): owner Stage 2 config before /etc/aura.conf.
+        CONFIG=/etc/m1n1.conf
+    fi
+fi
+export CONFIG
+# Unset means the newest installed kernel's own dtbs directory.
+[[ -z ${DTBS+x} ]] || export DTBS
+export AURORA_DEVICE_TREE_COMPATIBLE=${AURORA_DEVICE_TREE_COMPATIBLE:-/proc/device-tree/compatible}
+export AURORA_MONITOR_FREE_MARKER=${AURORA_MONITOR_FREE_MARKER:-/usr/share/aura/monitor-free}
+: "${AURORA_BOOTCHAIN:=/usr/libexec/aurora/bootchain_arch.py}"
+allow_downgrade=false
+if [[ ${1:-} == --allow-downgrade ]]; then
+    allow_downgrade=true
+    shift
+fi
+mode=${1:-}
+if [[ $mode == --commit || $mode == --guard || $mode == --retry ]]; then
+    [[ $# -le 1 ]] || { echo "unknown update-aura option" >&2; exit 2; }
+    export AURORA_KERNEL_ACTION=refresh AURORA_KERNEL_VERSION=
+    export TARGET=${TARGET:-}
+else
+    [[ $# -le 1 && ( -z $mode || $mode != --* ) ]] || { echo "unknown update-aura option" >&2; exit 2; }
+    # The pacman hook runs once after the whole transaction, so the
+    # installed kernels are already final: pick the newest.
+    export AURORA_KERNEL_ACTION=refresh AURORA_KERNEL_VERSION=
+    export TARGET=${TARGET:-$mode}
+fi
+
+# One lock covers discovery, mounting, staging and the rename, for the pacman
+# hook, the boot-time commit and the guard alike.
+mkdir -p /run/lock
+exec 9>/run/lock/update-aura.lock
+flock -x 9
+# LEGACY-ASAHI(2027-02-28): also hold the old lock in fixed order so an
+# in-flight pre-upgrade updater holding update-m1n1.lock cannot overlap.
+exec 8>/run/lock/update-m1n1.lock
+flock -x 8
+mounted=false
+cleanup() {
+    if $mounted; then umount /run/.system-efi; fi
+}
+trap cleanup EXIT
+
+# Preflight before mounting the ESP. The apply pass checks again under the lock.
+if [[ $mode != --commit && $mode != --guard && $mode != --retry ]]; then
+    python3 "$AURORA_BOOTCHAIN" --check || exit 1
+fi
+if [[ -z $TARGET ]]; then
+    if [[ -f /usr/share/aurora-vendor-firmware/functions.sh ]]; then
+        # shellcheck disable=SC1091
+        source /usr/share/aurora-vendor-firmware/functions.sh
+    else
+        # LEGACY-ASAHI(2027-02-28): vendor firmware helper path before rename.
+        # shellcheck disable=SC1091
+        source /usr/share/asahi-scripts/functions.sh
+    fi
+    # functions.sh is POSIX sh; its ESP lookup pipes a file that may be absent.
+    set +o pipefail
+    mount_sys_esp /run/.system-efi
+    set -o pipefail
+    mounted=true
+    export TARGET=/run/.system-efi/m1n1/boot.bin
+fi
+# The trial needs the real ESP mount; a plain write (an image build) does not.
+ESP_ROOT=$(findmnt -nro TARGET --target "$(dirname "$TARGET")" 2>/dev/null || true)
+ESP_DEVICE='' ESP_FSTYPE=''
+if [[ -n $ESP_ROOT ]]; then
+    ESP_DEVICE=$(findmnt -nro SOURCE --target "$ESP_ROOT" 2>/dev/null || true)
+    ESP_FSTYPE=$(findmnt -nro FSTYPE --target "$ESP_ROOT" 2>/dev/null || true)
+fi
+export ESP_ROOT ESP_DEVICE ESP_FSTYPE
+args=()
+if $allow_downgrade; then args+=(--allow-downgrade); fi
+[[ $mode != --commit && $mode != --guard && $mode != --retry ]] || args+=("$mode")
+python3 "$AURORA_BOOTCHAIN" "${args[@]}"

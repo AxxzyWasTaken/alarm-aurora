@@ -23,7 +23,7 @@ spec.loader.exec_module(check)
 KERNEL = check.Package('linux-aurora', '7.3.0.aurora1-41', [
     'coreutils', 'kmod', 'initramfs', 'aura>=1.0.0b12', 'avd-fw>=0.1.aurora4', 'aurora-stage2-trial'])
 AURA = check.Package('aura', '1.0.0b14-1')
-TRIAL = check.Package('asahi-scripts', '20260127.1-2', provides=['aurora-stage2-ctxr-slot=1', 'aurora-stage2-trial=1'])
+TRIAL = check.Package('update-aura', '20261023-22', provides=['aurora-stage2-ctxr-slot=1', 'aurora-stage2-trial=1', 'asahi-scripts=20261023-22'])
 UPSTREAM = [check.Package('coreutils', '9.9-1', ['glibc']), check.Package('glibc', '2.42-1'),
             check.Package('kmod', '34.2-1'), check.Package('mkinitcpio', '40-1', provides=['initramfs'])]
 

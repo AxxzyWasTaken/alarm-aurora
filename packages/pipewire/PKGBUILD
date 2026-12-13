@@ -8,7 +8,7 @@
 # Arch Linux ARM's PipeWire recipe (archlinuxarm/PKGBUILDs extra/pipewire at
 # 6fa5f72fa1cc7cf3b37a61a2bd44d92a9e230db8, 1:1.6.11-2) for aarch64 with the
 # Aurora patches that fedora-aurora carries on 1.6.11; they apply to 1.6.11
-# unchanged. pkgrel 2.2 sorts above ALARM's 2 and [aurora] precedes [core] and
+# unchanged. pkgrel 2.5 sorts above ALARM's 2 and [aurora] precedes [core] and
 # [extra] in pacman.conf, so pacman keeps these packages even after ALARM moves
 # to a newer PipeWire. Rebase the patches when this recipe moves to a new
 # upstream release; drop each one when upstream carries it.
@@ -41,7 +41,7 @@ pkgname=(
   pulse-native-provider
 )
 pkgver=1.6.11
-pkgrel=2.3
+pkgrel=2.5
 epoch=1
 pkgdesc="Low-latency audio/video router and processor"
 url="https://pipewire.org"
@@ -140,6 +140,20 @@ source=(
   # Use the ELD monitor product name directly as the HDMI/DP node and route
   # description so desktop pickers show the monitor name (pipewire#4).
   1012-alsa-use-the-ELD-product-name-as-the-HDMI-DP-node-an.patch
+  # Upstream master b71b90721d and 2daeb938a8 (pipewire#5408), not in any
+  # 1.6 release: a client (re)activated mid-cycle no longer leaves the driver
+  # pending, and a client gone INACTIVE before its deactivation is processed
+  # no longer strands its peers' pending count. Either stalls the cycle, and
+  # on the speaker graph a stalled cycle is an XRUN and a PCM restart, heard
+  # as a pop on a seek, pause or short sound (aurora-silicon/alarm-aurora#589).
+  # Drop both with the upstream release that carries them.
+  1013-impl-node-don-t-update-the-driver-pending-state.patch
+  1014-impl-node-remove-pending-from-peers-of-inactive-node.patch
+  # A filter-graph volume control with soft-mute = false carries the mute and
+  # the zero volume itself, so audioconvert no longer cuts the graph input on
+  # mute. The sgv2 voicing plugin fades its output on the control; with the
+  # input cut, its filters rang into a burst on every mute and unmute.
+  1015-filter-graph-let-a-volume-control-carry-the-mute-sof.patch
 )
 b2sums=('2359991befdbc6cf5a2e5ad31cde4a3f1904675fe455b9ab719754549e994ba0538b0f070b9954a4d64619067101eff9ed9e03ea3d5dd4674b3d21e9991da5b2'
         'ea19c2cd60b7b9773b48b2a044c764fbec260ec356d4a0f66a31737015dad5f1509145bf97094988fc2ea55282e98d52df4448a80e46b9e3c2fef57345b87846'
@@ -155,7 +169,10 @@ b2sums=('2359991befdbc6cf5a2e5ad31cde4a3f1904675fe455b9ab719754549e994ba0538b0f0
         '46189ba943e5fa14aa5cce7c0a79ccf864ef6e29f39e5817ed23dd7eba30131d8b1168634a07938c80aec7809dd87ed44a51dc529610cef727cef773d5e36a8c'
         'ce5d9a61a7ae8d44f7e65fc0a61e23d25b5f25300cd376e9bb4f88024f09da894a4b47747c64d8e8a06d163a9b9345d621a40c15a5bc1202f76b3a81474517c0'
         '9642d1b6f70300cb402c854a0014db9e3f8496829d9fde115e5b0c121caed0d32d22043b37e17a8076d651916cd71c0c544eb5b21e6852ea68b03c218a0ae84a'
-        '270e94a81f1442f15308047fd0e85385c282ca82434e1ec3799efe81fc2f96541151c370c9a294b04b0dd0ce178f805b8917d194071152e1fe46764fe78e071c')
+        '270e94a81f1442f15308047fd0e85385c282ca82434e1ec3799efe81fc2f96541151c370c9a294b04b0dd0ce178f805b8917d194071152e1fe46764fe78e071c'
+        'c2e0c6b26df8eb72804ea259b9854205a54d5cc2db35428bed547ed1f3075f4a98d32a44d3b92e02360633e0df46920015e8c576cc7f05c15905222b6025b268'
+        '3dcc3597782e7c3a759f0eaae1a41820b69a3ceba290706596a8f78c4ec9e556e44c56adfc6816afea407297451215ef49fc4bf4d6aa6a843bab2c29a7dbf7f3'
+        '104f9af29ee43f8e5ecba5dde481d87d21f8828c8023e8dc30bd3830e3d2de6b6aaa98188681b55f584448f59bbac9f7034448cfbb6f793a338b0bc0e1c07c76')
 
 prepare() {
   cd pipewire
@@ -426,11 +443,12 @@ package_pipewire-audio() {
   # The fixes speakerguardd-v2's speaker graph runs on, as one level that
   # stock PipeWire never provides: 1 = 1006 (the volume is applied once, on
   # the graph's control, after a repeated volume or mute update); 2 = 1007,
-  # 1008 and 1010 (a start the kernel refused before the grant recovers).
+  # 1008 and 1010 (a start the kernel refused before the grant recovers);
+  # 3 = 1015 (a volume control with soft-mute = false carries the mute).
   provides=(
     ladspa-host
     lv2-host
-    pipewire-speaker-graph=2
+    pipewire-speaker-graph=3
   )
 
   mv audio/* "$pkgdir"

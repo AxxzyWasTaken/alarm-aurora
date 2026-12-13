@@ -6,6 +6,7 @@ generation. scripts/test-stage2-transactions runs the shell entry point and
 the pacman hook in real pacman transactions.
 """
 import contextlib
+import fcntl
 import io
 import gzip
 import hashlib
@@ -24,13 +25,13 @@ import zlib
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / 'packages/asahi-scripts/update-m1n1'
-HELPER = ROOT / 'packages/asahi-scripts/bootchain_arch.py'
-SHARED = ROOT / 'packages/asahi-scripts/bootchain.py'
+SCRIPT = ROOT / 'packages/update-aura/update-aura'
+HELPER = ROOT / 'packages/update-aura/bootchain_arch.py'
+SHARED = ROOT / 'packages/update-aura/bootchain.py'
 _helper_spec = importlib.util.spec_from_file_location('ctxr_bootchain_arch', HELPER)
 bootchain = importlib.util.module_from_spec(_helper_spec)
 _helper_spec.loader.exec_module(bootchain)
-PKGBUILD = ROOT / 'packages/asahi-scripts/PKGBUILD'
+PKGBUILD = ROOT / 'packages/update-aura/PKGBUILD'
 
 # Every chip AuraStage1Format.usesMachO admits or names, and every one below it.
 MACHO_CHIPS = ('t8132', 't6040', 't6041', 't8140', 't8142', 't8152', 't6050', 't6051', 't6052', 't8130', 't8fff', 't6fff')
@@ -423,11 +424,11 @@ def git_blob(path):
     return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
 
 
-# fedora-aurora packages/update-m1n1 (aurora-silicon/fedora-aurora#193, #207, #226, #232, #251, #324, #368,
-# #372, #453, #520, #601, #625) as git blob ids: these files are shared with Fedora byte for byte.
+# fedora-aurora packages/update-aura (aurora-silicon/fedora-aurora#193, #207, #226, #232, #251, #324, #368,
+# #372, #453, #520, #601, #625, #656, #693, #698) as git blob ids: these files are shared with Fedora byte for byte.
 FEDORA_BLOBS = {
-    'bootchain.py': '29a17b2fb1dc9aab672ae09ebc2767f897b54de8',
-    'test_bootchain.py': 'd910023d937045bd2ee2bea8d11e2bb9120c9376',
+    'bootchain.py': '6f60f4de75662d4bfe60e1fc81a41348d7e02720',
+    'test_bootchain.py': 'c0973ec86cc1b4e118f9efa8eab33a53011fb872',
     'aurora-stage2-commit.service': '6f9de701f9485dc4b869e8b73f4ef35aa67dbeae',
     'aurora-stage2-guard.service': '693a255c2bedb707e55fb0e7db45ae9d9d87949d',
     'aurora-stage2-guard.timer': '02dfb37c3eb71a9531276a026b25c62ac84ef1cb',
@@ -442,14 +443,16 @@ class Recipes(unittest.TestCase):
         recipe = PKGBUILD.read_text()
         sources = recipe.split('sha256sums=', 1)[0]
         for path in sorted(PKGBUILD.parent.iterdir()):
-            if (not path.is_file() or path.name in ('PKGBUILD', 'asahi-scripts.install')
+            if (not path.is_file() or path.name in ('PKGBUILD', 'update-aura.install')
                     or path.name.startswith('.') or path.suffix == '.pyc'):
                 continue
             with self.subTest(path.name):
                 self.assertRegex(sources, rf'(?m)^\s+{re.escape(path.name)}\)?$')
                 self.assertIn(hashlib.sha256(path.read_bytes()).hexdigest(), recipe)
-        self.assertIn('install -m755 "${srcdir}/update-m1n1" update-m1n1', recipe)
-        self.assertIn('install -m644 "${srcdir}/95-m1n1-install.hook" libalpm/hooks/95-m1n1-install.hook',
+        self.assertIn('install -m755 "${srcdir}/update-aura" update-m1n1', recipe)
+        self.assertIn('install -m644 "${srcdir}/95-update-aura-install.hook" libalpm/hooks/95-m1n1-install.hook',
+                      recipe)
+        self.assertIn('install -Dm644 "${srcdir}/95-update-aura-install.hook" "$pkgdir/usr/share/libalpm/hooks/95-update-aura-install.hook"',
                       recipe)
         self.assertIn('install -Dm644 -t "$pkgdir/usr/libexec/aurora" bootchain.py bootchain_arch.py', recipe)
         self.assertIn('install -Dm755 aurora-stage2-commit "$pkgdir/usr/libexec/aurora/aurora-stage2-commit"', recipe)
@@ -469,25 +472,39 @@ class Recipes(unittest.TestCase):
                       (units / 'aurora-stage2-commit.service').read_text())
         self.assertIn('ExecStart=/usr/libexec/aurora/aurora-stage2-commit --guard\n',
                       (units / 'aurora-stage2-guard.service').read_text())
-        self.assertIn('exec /usr/bin/update-m1n1 "$@"', (units / 'aurora-stage2-commit').read_text())
+        self.assertIn('exec /usr/bin/update-aura "$@"', (units / 'aurora-stage2-commit').read_text())
         self.assertIn('/usr/libexec/aurora/bootchain_arch.py', SCRIPT.read_text())
-        install = (units / 'asahi-scripts.install').read_text()
+        install = (units / 'update-aura.install').read_text()
         self.assertIn('preset \\\n    aurora-stage2-commit.service aurora-stage2-guard.timer', install)
         # 20261023-4 brought the units; later releases must not preset them again.
         self.assertIn('vercmp "$2" 20261023-4', install)
+        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgname=update-aura$')
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgver=20261023$')
-        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=17$')
+        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=24$')
+        self.assertRegex(PKGBUILD.read_text(), r"(?m)^conflicts=\('asahi-scripts'\)$")
+        self.assertRegex(PKGBUILD.read_text(), r"(?m)^replaces=\('asahi-scripts'\)$")
+        pkg = PKGBUILD.read_text()
+        for dead in ('/usr/bin/asahi-diagnose', '/usr/bin/asahi-fwupdate',
+                     '/usr/bin/first-boot', '/usr/lib/systemd/system/first-boot.service'):
+            self.assertIn(dead, pkg)
+        self.assertIn('65-autosuspend-override-aurora-sdhci.hwdb', pkg)
+        self.assertRegex((ROOT / 'packages/aura/PKGBUILD').read_text(),
+                         r"(?m)^  depends=\('update-aura>=20261023-21' ")
+        self.assertRegex((ROOT / 'packages/aurora-firmware/PKGBUILD').read_text(),
+                         r"(?m)^  depends=\('bash' 'update-aura' ")
 
     def test_the_hook_runs_after_kernel_removal_too(self):
-        hook = (PKGBUILD.parent / '95-m1n1-install.hook').read_text()
+        hook = (PKGBUILD.parent / '95-update-aura-install.hook').read_text()
         for line in ('Operation = Install', 'Operation = Upgrade', 'Operation = Remove',
                      'Target = usr/lib/modules/*/dtbs/*', 'Target = usr/lib/modules/*/dtb-abi',
-                     'Target = usr/lib/asahi-boot/*', 'When = PostTransaction', 'Exec = /usr/bin/update-m1n1'):
+                     'Target = usr/lib/aurora-boot/*', 'Target = usr/lib/asahi-boot/*',
+                     'When = PostTransaction', 'Exec = /usr/bin/update-aura'):
             self.assertIn(line + '\n', hook)
 
     def test_aura_needs_the_capability_only_this_package_provides(self):
-        self.assertRegex(PKGBUILD.read_text(),
-                         r"(?m)^provides=\('aurora-stage2-ctxr-slot=1' 'aurora-stage2-trial=1'\)$")
+        self.assertRegex(
+            PKGBUILD.read_text(),
+            r"""(?m)^provides=\('aurora-stage2-ctxr-slot=1' 'aurora-stage2-trial=1' "asahi-scripts=\$\{pkgver\}-\$\{pkgrel\}"\)$""")
         aura = (ROOT / 'packages/aura/PKGBUILD').read_text()
         self.assertRegex(aura, r"(?m)^  depends=\(.*'aurora-stage2-ctxr-slot'.*\)$")
 
@@ -650,6 +667,128 @@ class Recipes(unittest.TestCase):
             git('commit', '-q', '-m', 'bump')
             tag, short = eval_tag()
             self.assertEqual(tag, f'1.0.0b19-g{short}')
+
+
+class UpdateAuraPathSelectionTests(unittest.TestCase):
+    def eval_config(self, setup, env=None):
+        text = SCRIPT.read_text()
+        body = text[:text.index('# Unset means the newest installed kernel')]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            setup(root)
+            rewritten = (body
+                         .replace('/etc/default/', f'{root}/etc/default/')
+                         .replace('/etc/aura.conf', f'{root}/etc/aura.conf')
+                         .replace('/etc/m1n1.conf', f'{root}/etc/m1n1.conf')
+                         .replace('/usr/lib/aurora-boot/', f'{root}/usr/lib/aurora-boot/')
+                         .replace('/usr/lib/asahi-boot/', f'{root}/usr/lib/asahi-boot/'))
+            probe = rewritten + '\nprintf "%s\\n%s\\n%s\\n" "$M1N1" "$U_BOOT" "$CONFIG"\n'
+            clean_env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
+            if env:
+                clean_env.update(env)
+            res = subprocess.run(['bash', '-c', probe], capture_output=True, text=True, env=clean_env)
+            return res, root
+
+    def test_prefers_aurora_boot_and_aura_conf_over_legacy(self):
+        def setup(root):
+            for p, data in (
+                ('usr/lib/aurora-boot/aura.bin', b'AURA-NEW'),
+                ('usr/lib/aurora-boot/u-boot-nodtb.bin', b'UBOOT-NEW'),
+                ('usr/lib/asahi-boot/m1n1.bin', b'AURA-OLD'),
+                ('usr/lib/asahi-boot/u-boot-nodtb.bin', b'UBOOT-OLD'),
+                ('etc/aura.conf', b'new=1\n'),
+                ('etc/m1n1.conf', b'old=1\n'),
+            ):
+                dst = root / p
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(data)
+
+        res, root = self.eval_config(setup)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.splitlines(), [
+            f'{root}/usr/lib/aurora-boot/aura.bin',
+            f'{root}/usr/lib/aurora-boot/u-boot-nodtb.bin',
+            f'{root}/etc/aura.conf',
+        ])
+
+    def test_falls_back_to_legacy_paths_when_new_absent_or_empty(self):
+        def setup(root):
+            (root / 'usr/lib/aurora-boot').mkdir(parents=True)
+            (root / 'usr/lib/aurora-boot/aura.bin').write_bytes(b'')
+            (root / 'usr/lib/aurora-boot/u-boot-nodtb.bin').mkdir()
+            (root / 'usr/lib/asahi-boot').mkdir(parents=True)
+            (root / 'usr/lib/asahi-boot/m1n1.bin').write_bytes(b'AURA-OLD')
+            (root / 'usr/lib/asahi-boot/u-boot-nodtb.bin').write_bytes(b'UBOOT-OLD')
+            (root / 'etc').mkdir(parents=True)
+            (root / 'etc/m1n1.conf').write_bytes(b'old=1\n')
+
+        res, root = self.eval_config(setup)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.splitlines(), [
+            f'{root}/usr/lib/asahi-boot/m1n1.bin',
+            f'{root}/usr/lib/asahi-boot/u-boot-nodtb.bin',
+            f'{root}/etc/m1n1.conf',
+        ])
+
+    def test_default_update_aura_overrides_legacy_update_m1n1(self):
+        def setup(root):
+            (root / 'etc/default').mkdir(parents=True)
+            (root / 'etc/default/update-m1n1').write_text('M1N1=/old.bin\nM1N1_UPDATE_DISABLED=1\n')
+            (root / 'etc/default/update-aura').write_text('AURA=/new.bin\nAURA_UPDATE_DISABLED=\n')
+
+        res, root = self.eval_config(setup)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.splitlines()[0], '/new.bin')
+
+    def test_update_disabled_exits_zero_before_bootchain(self):
+        def setup(root):
+            (root / 'etc/default').mkdir(parents=True)
+            (root / 'etc/default/update-aura').write_text('AURA_UPDATE_DISABLED=1\n')
+
+        res, _ = self.eval_config(setup)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(res.stdout, '')
+
+    def test_source_override_prefers_aura_bin_then_m1n1_bin(self):
+        with tempfile.TemporaryDirectory() as src_tmp:
+            src = Path(src_tmp)
+            (src / 'm1n1.bin').write_bytes(b'OLD')
+            res, _ = self.eval_config(lambda _: None, env={'SOURCE': str(src)})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.splitlines()[:2], [f'{src}/m1n1.bin', f'{src}/u-boot-nodtb.bin'])
+
+            (src / 'aura.bin').write_bytes(b'NEW')
+            res, _ = self.eval_config(lambda _: None, env={'SOURCE': str(src)})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.splitlines()[:2], [f'{src}/aura.bin', f'{src}/u-boot-nodtb.bin'])
+
+    def test_update_aura_serializes_with_legacy_m1n1_lock(self):
+        script = SCRIPT.read_text()
+        start = script.index('mkdir -p /run/lock\n')
+        end = script.index('mounted=false\n')
+        lock_block = script[start:end]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_dir = Path(tmp) / 'run/lock'
+            probe = lock_block.replace('/run/lock', str(lock_dir)) + 'printf "ACQUIRED\\n"\n'
+            res = subprocess.run(['bash', '-euo', 'pipefail', '-c', probe],
+                                 capture_output=True, text=True, timeout=5)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), 'ACQUIRED')
+
+            for held_name in ('update-aura.lock', 'update-m1n1.lock'):
+                with self.subTest(held=held_name):
+                    held_path = lock_dir / held_name
+                    held_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(held_path, 'wb') as fh:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                        try:
+                            with self.assertRaises(subprocess.TimeoutExpired):
+                                subprocess.run(['bash', '-euo', 'pipefail', '-c', probe],
+                                               capture_output=True, text=True, timeout=0.3)
+                        finally:
+                            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
 
 if __name__ == '__main__':
     unittest.main()

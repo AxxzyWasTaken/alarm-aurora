@@ -1,11 +1,11 @@
 pkgname=aurora-diag
-pkgver=0.5.0
-pkgrel=3
+pkgver=0.6.0
+pkgrel=2
 pkgdesc='Bring-up diagnostics and regression checks for Apple silicon Macs (development only)'
 arch=('any')
 url='https://github.com/aurora-silicon/aurora-diag'
 license=('MIT')
-_commit=9a389236a13038c8b201b29cbda204088ccf75b5
+_commit=7a724495275624d7bc824c4e6780f66efbc8ecfb
 depends=('python')
 optdepends=('python-textual: the dashboard'
             'alsa-utils: ALSA control readout'
@@ -14,10 +14,16 @@ optdepends=('python-textual: the dashboard'
             'iw: Wi-Fi link, band and regulatory domain'
             'smartmontools: NVMe SMART health'
             'bluez-utils: Bluetooth controller and paired devices'
-            'glib2: Mutter power save through gdbus')
+            'glib2: Mutter power save through gdbus'
+            'python-gobject: privacy demo'
+            'gtk4: privacy demo window'
+            'gst-plugins-base: privacy demo camera conversion and ALSA microphone'
+            'gst-plugins-good: privacy demo camera and microphones'
+            'gst-plugin-gtk4: privacy demo camera picture'
+            'gst-plugin-pipewire: privacy demo main microphone')
 makedepends=('make')
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-diag/tar.gz/$_commit")
-sha256sums=('1f455e8ed302e802570713aac7b0fc186b7f5fa2e0d49fb915911128c1985b3a')
+sha256sums=('15f8739adfb872bd61c4240b97d9e1b3884cc951fcb1c860f8b9c7a280a22fff')
 
 check() {
   make -C "aurora-diag-$_commit" check

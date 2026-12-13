@@ -1,0 +1,48 @@
+pkgname=nvidia-open-aurora-dkms
+pkgver=620.85.02
+pkgrel=1
+pkgdesc='NVIDIA open GPU kernel modules patched for Apple Silicon (16K host, user4k subpage mmap, non-posted PCIe BARs)'
+arch=('aarch64')
+url='https://github.com/NVIDIA/open-gpu-kernel-modules'
+license=('MIT' 'GPL-2.0-only')
+makedepends=('gcc' 'make' 'xxd')
+provides=("NVIDIA-MODULE=${pkgver}" 'nvidia-open-dkms')
+conflicts=('nvidia-open-dkms' 'nvidia-dkms')
+_commit=f6913565e860631c94879f463d0f3e0a7e7da9e2
+source=(
+  "$pkgname-$pkgver-$pkgrel.tar.gz::https://codeload.github.com/NVIDIA/open-gpu-kernel-modules/tar.gz/$_commit"
+  '0001-apple-silicon-16k-subpage-ioremap-np.patch'
+  'dkms.conf'
+)
+sha256sums=(
+  '9080b037628855914531017babc5e66d04ce77cf32383fd11ce20de7c53daecb'
+  'c92afaab468bc88105ac15c11213f8e9230d1d312adf0584381a780d4697db5a'
+  'bf62498347b3298330511fd891b2dae7a2120e1a4c2e5e5e01b89203694fda28'
+)
+
+prepare() {
+  cd "open-gpu-kernel-modules-$_commit"
+  patch -Np1 -i "$srcdir/0001-apple-silicon-16k-subpage-ioremap-np.patch"
+}
+
+build() {
+  cd "open-gpu-kernel-modules-$_commit"
+  # Pre-build the OS-agnostic core objects (with 16K mem_mgr fixes) so DKMS only
+  # runs kbuild against kernel-open on kernel upgrades.
+  unset CFLAGS CXXFLAGS LDFLAGS
+  make -j"$(nproc)" TARGET_ARCH=aarch64 LDFLAGS='' -C src/nvidia
+  make -j"$(nproc)" TARGET_ARCH=aarch64 LDFLAGS='' -C src/nvidia-modeset
+}
+
+package() {
+  depends=('dkms' 'aurora-nvidia-egpu' "nvidia-utils=${pkgver}")
+  cd "open-gpu-kernel-modules-$_commit"
+  local dkms_dir="$pkgdir/usr/src/nvidia-open-aurora-$pkgver"
+  install -dm755 "$dkms_dir"
+  cp -a kernel-open/. "$dkms_dir/"
+  rm -f "$dkms_dir/nvidia/nv-kernel.o_binary" "$dkms_dir/nvidia-modeset/nv-modeset-kernel.o_binary"
+  install -Dm644 src/nvidia/_out/Linux_aarch64/nv-kernel.o "$dkms_dir/nvidia/nv-kernel.o_binary"
+  install -Dm644 src/nvidia-modeset/_out/Linux_aarch64/nv-modeset-kernel.o "$dkms_dir/nvidia-modeset/nv-modeset-kernel.o_binary"
+  install -Dm644 "$srcdir/dkms.conf" "$dkms_dir/dkms.conf"
+  install -Dm644 COPYING "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}

@@ -50,7 +50,9 @@ def proof(root, profile, tag, sources):
     kernels = sorted(path for path in (root / 'usr/lib/modules').glob('*/vmlinuz') if path.is_file())
     if len(kernels) != 1:
         raise ValueError('an Edge image carries exactly one kernel')
-    dso = root / 'usr/lib/libvulkan_asahi.so'
+    # Mesa renames libvulkan_asahi.so to libvulkan_aurora.so; hash the one installed.
+    dso = next((path for path in (root / 'usr/lib/libvulkan_aurora.so', root / 'usr/lib/libvulkan_asahi.so')
+                if path.exists() or path.is_symlink()), root / 'usr/lib/libvulkan_aurora.so')
     for path in (kernels[0], dso):
         if not path.resolve(strict=True).is_relative_to(root):
             raise ValueError('image member escapes its filesystem: ' + str(path))

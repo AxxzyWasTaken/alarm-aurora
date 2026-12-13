@@ -22,7 +22,7 @@
 
 pkgname=gst-plugins-good
 pkgver=1.28.9
-pkgrel=3.1
+pkgrel=3.2
 pkgdesc="Multimedia graph framework - good plugins"
 url="https://gstreamer.freedesktop.org/"
 arch=(aarch64)
@@ -82,15 +82,19 @@ source=(
   0001-v4l2-add-ProRes-decoder-and-encoder.patch
   # Aurora: v4l2videodec switches to a supported capture format first
   0002-v4l2videodec-switch-to-a-supported-capture-format-be.patch
+  # Aurora: v4l2videoenc offsets DTS and sets min_pts when B-frames are active
+  0003-v4l2videoenc-offset-DTS-and-set-min-pts-when-B-frames.patch
 )
 b2sums=('19c506f8e20624c90969e6fc85acc599ddc752842dc549f55bee4fd8047dc04c10b98296b72ecf4774727643729b9e49d2fd5ac66aff790e697abe93478b651d'
         'a07c02bd52f9e0d1933338ff67eef447da39e86e3bfdfc4bab496b43a2ed4025177282e8773a9cc2c72a11a893427168da7fd9438ef302b7136bbf990709af25'
-        'a8d6523d75256e4139c9a0dacd6bd09a93fe1374dd0e821a8005a7146ea97465740d970dc52dfa9fa21a2a1d2a0faccc0606bdaa4467e3cd415d46c9f21b41ba')
+        'a8d6523d75256e4139c9a0dacd6bd09a93fe1374dd0e821a8005a7146ea97465740d970dc52dfa9fa21a2a1d2a0faccc0606bdaa4467e3cd415d46c9f21b41ba'
+        'f8e208d6901c1166be7b31fc82138c9df8b0384e63eaf21c59e3632cc30678ec13ddf9e29fb152ffb0880cfd35def47097e6d50888de0f784bfb387d2801dc97')
 
 prepare() {
   cd gst-plugins-good-$pkgver
   patch -Np1 -i ../0001-v4l2-add-ProRes-decoder-and-encoder.patch
   patch -Np1 -i ../0002-v4l2videodec-switch-to-a-supported-capture-format-be.patch
+  patch -Np1 -i ../0003-v4l2videoenc-offset-DTS-and-set-min-pts-when-B-frames.patch
 }
 
 build() {

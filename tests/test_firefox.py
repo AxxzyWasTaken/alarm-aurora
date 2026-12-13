@@ -41,15 +41,22 @@ ac_add_options --with-google-safebrowsing-api-keyfile=${PWD@Q}/google-api-key
 ac_add_options --with-system-nss
 END
 }
+package() {
+  install -Dvm644 /dev/stdin "$appdir/browser/defaults/preferences/vendor.js" <<END
+// Enable GNOME Shell search provider
+pref("browser.gnome-search-provider.enabled", true);
+END
+}
 """
 
 
 class FirefoxRecipeTests(unittest.TestCase):
     def test_pkgbuild_edit(self):
         text = importer.edit_pkgbuild(ALARM, 'a' * 40, {'rdd-v4l2-request.patch': b'patch',
-                                                         'wayland-shm-texture2d.patch': b'patch2'})
+                                                         'wayland-shm-texture2d.patch': b'patch2',
+                                                         'v4l2m2m-hw-encode.patch': b'patch3'})
         self.assertTrue(text.startswith('# aurora-builder: heavy\n'))
-        self.assertIn('\npkgrel=2.3\n', text)
+        self.assertIn('\npkgrel=2.4\n', text)
         self.assertIn('\narch=(aarch64)\n', text)
         self.assertIn('\n_google_api_key=\n', text)
         self.assertNotIn('api-keyfile', text)
@@ -57,9 +64,11 @@ class FirefoxRecipeTests(unittest.TestCase):
         self.assertNotIn('SKIP', text)
         self.assertIn('.source.tar.xz\n', text)
         self.assertIn('  rdd-v4l2-request.patch\n\n  # Aurora: Wayland SHM', text)
-        self.assertIn('  wayland-shm-texture2d.patch\n)', text)
-        self.assertRegex(text, r"sha256sums=\('aa'\n\s+'bb'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\)")
-        self.assertRegex(text, r"b2sums=\('cc'\n\s+'dd'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\)")
+        self.assertIn('  wayland-shm-texture2d.patch\n\n  # Aurora: V4L2 M2M', text)
+        self.assertIn('  v4l2m2m-hw-encode.patch\n)', text)
+        self.assertIn('pref("media.use-remote-encoder.video.platform", true);\nEND', text)
+        self.assertRegex(text, r"sha256sums=\('aa'\n\s+'bb'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\)")
+        self.assertRegex(text, r"b2sums=\('cc'\n\s+'dd'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\)")
 
     def test_pkgbuild_edit_refuses_an_unknown_recipe(self):
         for old in ('pkgrel=2\n', '_google_api_key=AIzaSyFAKE\n', "            'SKIP'\n"):
@@ -86,6 +95,8 @@ class FirefoxRecipeTests(unittest.TestCase):
         self.assertRegex(text, r'(?m)^_google_api_key=$')
         self.assertIn('  rdd-v4l2-request.patch\n', text)
         self.assertIn('  wayland-shm-texture2d.patch\n', text)
+        self.assertIn('  v4l2m2m-hw-encode.patch\n', text)
+        self.assertIn('pref("media.use-remote-encoder.video.platform", true);\n', text)
         self.assertNotRegex(text, r'AIza')
 
     def test_seccomp_admits_exactly_four_media_ioctls(self):
@@ -102,6 +113,16 @@ class FirefoxRecipeTests(unittest.TestCase):
         # GLES WebRender never builds TEXTURE_RECT shaders (upstream bug 2084900).
         patch = (PACKAGE / 'wayland-shm-texture2d.patch').read_text()
         self.assertIn('+  auto textureType = UseExternalTextures() ? wr::ImageBufferKind::Texture2D\n', patch)
+
+    def test_v4l2m2m_hw_encode_probes_and_configures_nv12(self):
+        patch = (PACKAGE / 'v4l2m2m-hw-encode.patch').read_text()
+        self.assertIn('HasV4L2M2MEncoder(AV_CODEC_ID_H264)', patch)
+        self.assertIn('HasV4L2M2MEncoder(AV_CODEC_ID_HEVC)', patch)
+        self.assertIn('"h264_v4l2m2m"', patch)
+        self.assertIn('"hevc_v4l2m2m"', patch)
+        self.assertIn('V4L2_CAP_VIDEO_M2M_MPLANE', patch)
+        self.assertIn('V4L2_PIX_FMT_NV12', patch)
+        self.assertIn('isV4L2M2M ? ffmpeg::FFMPEG_PIX_FMT_NV12 : ffmpeg::FFMPEG_PIX_FMT_YUV420P', patch)
 
     def test_patch_matches_the_fedora_and_nixos_copy(self):
         # Same bytes as fedora-aurora packages/firefox/rdd-v4l2-request.patch.

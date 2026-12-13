@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+[ "$#" != 0 ] || set -- --commit
+# Wait for deferred probing outside update-aura's lock, which the guard needs.
+if [ "$1" = --commit ]; then
+    python3 /usr/libexec/aurora/bootchain_arch.py --wait-probe || exit
+fi
+exec /usr/bin/update-aura "$@"

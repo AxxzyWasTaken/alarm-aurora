@@ -1,5 +1,15 @@
 post_install() {
-  # On a running J714s the sleep policy applies from the next suspend, the lid
-  # setting from the next boot. The unit's condition skips every other Mac.
+  # Logind reads the lid policy on its next start. The unit installs it only
+  # when the kernel selected deep sleep.
   systemctl start aurora-m5-sleep-policy.service >/dev/null 2>&1 || :
+}
+
+post_upgrade() {
+  # Before 1-3 the policy was 90-aurora-m5-lid.conf, which sorted after other
+  # lid settings. pacman reloads systemd units only after the scriptlets, so
+  # load this release's unit before rerunning it: the earlier unit would
+  # install a file that no longer exists.
+  rm -f /run/systemd/logind.conf.d/90-aurora-m5-lid.conf
+  systemctl daemon-reload >/dev/null 2>&1 || :
+  systemctl restart aurora-m5-sleep-policy.service >/dev/null 2>&1 || :
 }

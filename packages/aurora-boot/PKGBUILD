@@ -1,6 +1,6 @@
 pkgname=aurora-boot
 pkgver=20261018
-pkgrel=32
+pkgrel=35
 pkgdesc='Aurora Alarm boot integration'
 arch=('any')
 license=('MIT')
@@ -11,10 +11,10 @@ sha256sums=('9e0d1f9c7f1410ab2d84dce18e4fa4b5b5fc025b778bd567da6e617e7fc5c69a'
             'd1abff109369303df4e5ead2977d2642e0c13ce8a43a8841b97f9625aed6b59c'
             '7390bb98858ef1a2634bd846bb760b1d7fdfa43c089a5e6e4395f32c3a739a68'
             '92eddf89ceab1c399a7601d16571d6b22f515b6a7148fd25300dcdb9f4ea6ec2'
-            '9f53c71e017a7771f1d5d82c1d2f6a8d37f8ec4450c43be25e61eb7f6518dd79'
-            'c76ddae94811c2b1f55be9a0ec1622c9c66496b929de322e0ea45628f714a710'
-            'eabf9dc0d62eaea67acb8dc7345388e299d29100d8b23ae011fee2ba219a19ba'
-            '0d5bdc7a1bd080d40042315cfa0ecf475fa85a91ca656ef21526a7c1b82563e2'
+            '22b547890bf68a7ba4b553fe2fd4b618eb7057157a4d1e7585b032d8d2901501'
+            'e87dcac042be7d99e7f06fc010be73ff8fc4dcd0a68948f192c924d4f9948a46'
+            '4aa6c5ee6ab2e8be50c835e277e055e66ec95da8819229ed712281703b9cd348'
+            '007d8814a8062b6c09889c0311de7765440c73aaf0446f6ddd3c637a74438200'
             'af791540c692e1d3c4c016e20839252e91ad4701651a4677e3c898808f1626ed'
             '1f82359775d046b787756ca06b6ce274c67b169b0e0bff7578670fea5f9039fe'
             '97c44e78ac06ae3610ce102b4966ae636073e15ffb4723a7ffbe257a4abb947c'
@@ -36,7 +36,7 @@ package() {
   # bolt authorizes USB4 and Thunderbolt devices, whose PCIe tunnels the kernel
   # builds only on that authorization (the domain's security level is user).
   # Plasma and GNOME pull it in; this brings it to minimal installs too.
-  depends=('mkinitcpio' 'limine' 'binutils' 'systemd' 'python' 'dosfstools' 'asahi-scripts' 'aura>=1.0.0b13' 'linux-aurora>=7.3.0.aurora1-37' 'uboot-aurora' 'aurora-firmware' 'aurora-firstboot' 'aurora-power-budget' 'aurora-neo-platform-config' 'aurora-m5-platform-config' 'aurora-audio>=4.1.aurora2-19' 'aurora-keyring' 'asahi-alarm-keyring' 'bolt')
+  depends=('mkinitcpio' 'limine' 'binutils' 'systemd' 'python' 'dosfstools' 'asahi-scripts' 'aura>=1.0.0b13' 'linux-aurora>=7.3.0.aurora1-37' 'uboot-aurora' 'aurora-firmware' 'aurora-firstboot' 'aurora-power-budget' 'aurora-cec' 'aurora-neo-platform-config' 'aurora-m5-platform-config' 'aurora-audio>=4.1.aurora2-19' 'aurora-keyring' 'asahi-alarm-keyring' 'bolt')
   optdepends=('grub: fallback bootloader on systems that have not migrated to Limine')
   install -Dm644 90-aurora.conf "$pkgdir/etc/mkinitcpio.conf.d/90-aurora.conf"
   install -Dm644 aurora-usb4.install "$pkgdir/usr/lib/initcpio/install/aurora-usb4"

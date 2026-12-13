@@ -1,0 +1,346 @@
+diff --git a/kernel-open/common/inc/nv-linux.h b/kernel-open/common/inc/nv-linux.h
+index 27669f8..677e20d 100644
+--- a/kernel-open/common/inc/nv-linux.h
++++ b/kernel-open/common/inc/nv-linux.h
+@@ -360,7 +360,7 @@ static inline void nv_vfree(void *ptr, NvU64 size)
+ 
+ static inline void *nv_ioremap(NvU64 phys, NvU64 size)
+ {
+-    void *ptr = ioremap(phys, size);
++    void *ptr = ioremap_np(phys, size);
+     NV_MEMDBG_ADD(ptr, size);
+     return ptr;
+ }
+@@ -386,16 +386,7 @@ static inline void *nv_ioremap_cache(NvU64 phys, NvU64 size)
+ 
+ static inline void *nv_ioremap_wc(NvU64 phys, NvU64 size)
+ {
+-    void *ptr = NULL;
+-#if defined(NV_IOREMAP_WC_PRESENT)
+-    ptr = ioremap_wc(phys, size);
+-#else
+     return nv_ioremap_nocache(phys, size);
+-#endif
+-
+-    NV_MEMDBG_ADD(ptr, size);
+-
+-    return ptr;
+ }
+ 
+ static inline void nv_iounmap(void *ptr, NvU64 size)
+@@ -706,8 +697,13 @@ static inline dma_addr_t nv_phys_to_dma(struct device *dev, NvU64 pa)
+ static inline int nv_remap_page_range(struct vm_area_struct *vma,
+     unsigned long virt_addr, NvU64 phys_addr, NvU64 size, pgprot_t prot)
+ {
++#if defined(CONFIG_MM_SUBPAGE)
++    return remap_pfn_range_offset(vma, virt_addr, (phys_addr >> PAGE_SHIFT),
++            (unsigned int)(phys_addr & ~PAGE_MASK), size, prot);
++#else
+     return remap_pfn_range(vma, virt_addr, (phys_addr >> PAGE_SHIFT), size,
+             prot);
++#endif
+ }
+ 
+ static inline int nv_io_remap_page_range(struct vm_area_struct *vma,
+diff --git a/kernel-open/nvidia-drm/nvidia-drm-gem-nvkms-memory.c b/kernel-open/nvidia-drm/nvidia-drm-gem-nvkms-memory.c
+index 48a7149..42c5994 100644
+--- a/kernel-open/nvidia-drm/nvidia-drm-gem-nvkms-memory.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-gem-nvkms-memory.c
+@@ -104,6 +104,7 @@ static int __nv_drm_gem_nvkms_mmap(struct nv_drm_gem_object *nv_gem,
+             nv_nvkms_memory->was_mmapped = true;
+         }
+         mutex_unlock(&nv_nvkms_memory->map_lock);
++        vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
+     }
+ 
+     return drm_gem_mmap_obj(&nv_gem->base,
+@@ -214,7 +215,7 @@ static int __nv_drm_gem_nvkms_map(
+             __phys_to_pfn((phys_addr_t) nv_nvkms_memory->pPhysicalAddress)))
+ #endif
+     {
+-        nv_nvkms_memory->pWriteCombinedIORemapAddress = ioremap_wc(
++        nv_nvkms_memory->pWriteCombinedIORemapAddress = ioremap_np(
+                 (uintptr_t)nv_nvkms_memory->pPhysicalAddress,
+                 nv_nvkms_memory->base.base.size);
+ 
+@@ -402,12 +403,16 @@ static int __nv_drm_nvkms_gem_obj_init(
+     NvU32 numPages = 0;
+ 
+     if ((size % PAGE_SIZE) != 0) {
+-        NV_DRM_DEV_LOG_ERR(
+-            nv_dev,
+-            "NvKmsKapiMemory 0x%p size should be in a multiple of page size to "
+-            "create a gem object",
+-            pMemory);
+-        return -EINVAL;
++        if ((size % 4096) == 0) {
++            size = PAGE_ALIGN(size);
++        } else {
++            NV_DRM_DEV_LOG_ERR(
++                nv_dev,
++                "NvKmsKapiMemory 0x%p size should be in a multiple of page size to "
++                "create a gem object",
++                pMemory);
++            return -EINVAL;
++        }
+     }
+ 
+     mutex_init(&nv_nvkms_memory->map_lock);
+@@ -643,7 +648,7 @@ int nv_drm_gem_alloc_nvkms_memory_ioctl(struct drm_device *dev,
+         NvKmsSurfaceMemoryLayoutBlockLinear : NvKmsSurfaceMemoryLayoutPitch;
+     allocParams.type = (p->flags & NV_GEM_ALLOC_NO_SCANOUT) ?
+         NVKMS_KAPI_ALLOCATION_TYPE_OFFSCREEN : NVKMS_KAPI_ALLOCATION_TYPE_SCANOUT;
+-    allocParams.size = p->memory_size;
++    allocParams.size = PAGE_ALIGN(p->memory_size);
+     allocParams.useVideoMemory = nv_dev->hasVideoMemory;
+     allocParams.compressible = &p->compressible;
+ 
+@@ -664,7 +669,7 @@ int nv_drm_gem_alloc_nvkms_memory_ioctl(struct drm_device *dev,
+     }
+ 
+     ret = __nv_drm_nvkms_gem_obj_init(nv_dev, nv_nvkms_memory, pMemory,
+-                                      p->memory_size);
++                                      allocParams.size);
+     if (ret) {
+         goto nvkms_gem_obj_init_failed;
+     }
+diff --git a/kernel-open/nvidia/nv-mmap.c b/kernel-open/nvidia/nv-mmap.c
+index 617fb0f..89e3a7b 100644
+--- a/kernel-open/nvidia/nv-mmap.c
++++ b/kernel-open/nvidia/nv-mmap.c
+@@ -184,10 +184,9 @@ nvidia_vma_access(
+         NvU32 caching = mmap_context->caching;
+ 
+         //
+-        // Some systems cannot map WC memory, so we need to convert it to UC.
+-        // TODO: push this into higher layer logic.
++        // Apple Silicon PCIe requires non-posted (nGnRnE / UC) BAR mappings.
+         //
+-        caching = (rm_disable_iomap_wc() && (caching == NV_MEMORY_WRITECOMBINED)) ?
++        caching = (caching == NV_MEMORY_WRITECOMBINED) ?
+                     NV_MEMORY_UNCACHED : caching;
+ 
+         for(; idx < mmap_context->memArea.numRanges; idx++)
+@@ -376,7 +375,7 @@ static int nvidia_mmap_peer_io(
+     BUG_ON(!at->flags.contig);
+ 
+     start = at->page_table[page_index].phys_addr;
+-    size = pages * PAGE_SIZE;
++    size = NV_VMA_SIZE(vma);
+ 
+     ret = nv_io_remap_page_range(vma, start, size, vma->vm_start,
+             nv_adjust_pgprot(vma->vm_page_prot));
+@@ -394,12 +393,19 @@ static int nvidia_mmap_sysmem(
+     NvU64 j;
+     int ret = 0;
+     unsigned long start = 0;
++    NvU64 remaining = NV_VMA_SIZE(vma);
++    bool subpage_mm = false;
++#if defined(CONFIG_MM_SUBPAGE)
++    subpage_mm = (mm_page_size(vma->vm_mm) < PAGE_SIZE);
++#endif
+ 
+     atomic64_inc(&at->usage_count);
+ 
+     start = vma->vm_start;
+-    for (j = page_index; j < (page_index + pages); j++)
++    for (j = page_index; j < (page_index + pages) && remaining > 0; j++)
+     {
++        unsigned long chunk = (remaining < PAGE_SIZE) ? (unsigned long)remaining : PAGE_SIZE;
++
+         j = nv_array_index_no_speculate(j, (page_index + pages));
+ 
+         //
+@@ -410,15 +416,20 @@ static int nvidia_mmap_sysmem(
+         // Basically nv_remap_page_range() works for all kind of memory regions.
+         // Imported buffer can be either from OS or Non OS managed regions (reserved carveout).
+         // nv_remap_page_range() works well for all type of import buffers.
++        // Under CONFIG_MM_SUBPAGE (user4k on 16K host), vm_insert_page only maps a single
++        // 4K subpage, so use nv_remap_page_range to map all 4K subpages of the chunk.
+         //
+-        if (
++        if (subpage_mm || chunk < PAGE_SIZE ||
+ #if defined(NV_VGPU_KVM_BUILD)
+             at->flags.guest ||
+ #endif
+             at->flags.carveout || at->import_sgt)
+         {
++            if (at->flags.unencrypted)
++                vma->vm_page_prot = nv_adjust_pgprot(vma->vm_page_prot);
++
+             ret = nv_remap_page_range(vma, start, at->page_table[j].phys_addr,
+-                                      PAGE_SIZE, vma->vm_page_prot);
++                                      chunk, vma->vm_page_prot);
+         }
+         else
+         {
+@@ -436,7 +447,8 @@ static int nvidia_mmap_sysmem(
+                       "NVRM: Userspace mapping creation failed [%d]!\n", ret);
+             return -EAGAIN;
+         }
+-        start += PAGE_SIZE;
++        start += chunk;
++        remaining -= chunk;
+     }
+ 
+     return ret;
+@@ -509,19 +521,26 @@ int nvidia_mmap_helper(
+     if (!NV_IS_CTL_DEVICE(nv))
+     {
+         NvU32 caching = mmap_context->caching;
++        NvU64 vma_size = NV_VMA_SIZE(vma);
++        NvU64 area_size = memareaSize(mmap_context->memArea);
++        bool subpage_mm = false;
++#if defined(CONFIG_MM_SUBPAGE)
++        subpage_mm = (mm_page_size(vma->vm_mm) < PAGE_SIZE);
++#endif
+ 
+-        // Ensure size is correct.
+-        if (NV_VMA_SIZE(vma) != memareaSize(mmap_context->memArea))
++        // Ensure size is correct (allow subpage-aligned VMA <= PAGE_ALIGNed memArea under user4k).
++        if (vma_size != area_size &&
++            !(subpage_mm && vma_size > 0 && vma_size < area_size &&
++              PAGE_ALIGN(vma_size) == area_size))
+         {
+             ret = -ENXIO;
+             goto done;
+         }
+ 
+         //
+-        // Some systems cannot map WC memory, so we need to convert it to UC.
+-        // TODO: push this into higher layer logic.
++        // Apple Silicon PCIe requires non-posted (nGnRnE / UC) BAR mappings.
+         //
+-        caching = (rm_disable_iomap_wc() && (caching == NV_MEMORY_WRITECOMBINED)) ?
++        caching = (caching == NV_MEMORY_WRITECOMBINED) ?
+                     NV_MEMORY_UNCACHED : caching;
+ 
+         vma->vm_page_prot = nv_encode_caching(vma->vm_page_prot, caching);
+@@ -542,19 +561,21 @@ int nvidia_mmap_helper(
+ 
+             nvl->all_mappings_revoked = NV_FALSE;
+ 
+-            for(; idx < mmap_context->memArea.numRanges; idx++)
++            for(; idx < mmap_context->memArea.numRanges && curOffs < vma_size; idx++)
+             {
+-                NvU64 nextOffs = curOffs + mmap_context->memArea.pRanges[idx].size;
++                NvU64 mapSize = mmap_context->memArea.pRanges[idx].size;
++                if (curOffs + mapSize > vma_size)
++                    mapSize = vma_size - curOffs;
+                 if (nv_io_remap_page_range(vma,
+                         mmap_context->memArea.pRanges[idx].start,
+-                        mmap_context->memArea.pRanges[idx].size,
++                        mapSize,
+                         vma->vm_start + curOffs, prot) != 0)
+                 {
+                     up(&nvl->mmap_lock);
+                     ret = -EAGAIN;
+                     goto done;
+                 }
+-                curOffs = nextOffs;
++                curOffs += mapSize;
+             }
+         }
+         up(&nvl->mmap_lock);
+@@ -571,7 +592,7 @@ int nvidia_mmap_helper(
+         at = (nv_alloc_t *)mmap_context->alloc;
+         page_index = mmap_context->page_index;
+         mmap_size = NV_VMA_SIZE(vma);
+-        pages = mmap_size >> PAGE_SHIFT;
++        pages = (mmap_size + PAGE_SIZE - 1) >> PAGE_SHIFT;
+ 
+         if ((page_index + pages) > at->num_pages)
+         {
+diff --git a/kernel-open/nvidia/nv-pci.c b/kernel-open/nvidia/nv-pci.c
+index ccc2bcf..df127e4 100644
+--- a/kernel-open/nvidia/nv-pci.c
++++ b/kernel-open/nvidia/nv-pci.c
+@@ -165,7 +165,7 @@ nv_cxl_get_hdm_base_addr
+     offset = ((u64)reg_hi << 32) | (reg_lo & PCI_DVSEC_CXL_REG_LOCATOR_BLOCK_OFF_LOW);
+ 
+     /* Map component registers */
+-    comp_base = ioremap(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
++    comp_base = ioremap_np(pci_resource_start(pdev, bar) + offset, pci_resource_len(pdev, bar) - offset);
+ 
+     if (!comp_base)
+     {
+diff --git a/kernel-open/nvidia/os-interface.c b/kernel-open/nvidia/os-interface.c
+index 107e6e5..2f19fdf 100644
+--- a/kernel-open/nvidia/os-interface.c
++++ b/kernel-open/nvidia/os-interface.c
+@@ -145,7 +145,7 @@ void* NV_API_CALL os_map_device_paddr_range_protected(NvU64 phys_addr, NvU64 siz
+         pfns[i] = (unsigned long)(((phys_addr_t)phys_addr >> PAGE_SHIFT) + i);
+     }
+ 
+-    prot = pgprot_device(PAGE_KERNEL);
++    prot = pgprot_noncached(PAGE_KERNEL);
+     prot = pgprot_encrypted(prot);
+ 
+     vaddr = vmap_pfn(pfns, nr_pages, prot);
+diff --git a/src/nvidia/src/kernel/gpu/mem_mgr/arch/maxwell/mem_mgr_gm107.c b/src/nvidia/src/kernel/gpu/mem_mgr/arch/maxwell/mem_mgr_gm107.c
+index 86c34a4..6b74983 100644
+--- a/src/nvidia/src/kernel/gpu/mem_mgr/arch/maxwell/mem_mgr_gm107.c
++++ b/src/nvidia/src/kernel/gpu/mem_mgr/arch/maxwell/mem_mgr_gm107.c
+@@ -1172,6 +1172,13 @@ memmgrSetMemDescPageSize_GM107
+     if (ADDR_SYSMEM == addrSpace)
+     {
+         NvU64 sysmemPageSize = osGetPageSize();
++        if (sysmemPageSize != RM_PAGE_SIZE &&
++            sysmemPageSize != RM_PAGE_SIZE_64K &&
++            sysmemPageSize != RM_PAGE_SIZE_128K &&
++            sysmemPageSize != RM_PAGE_SIZE_HUGE)
++        {
++            sysmemPageSize = RM_PAGE_SIZE;
++        }
+         RmPhysAddr physAddr = memdescGetPte(pMemDesc, addressTranslation, 0);
+         switch (pageSizeAttr)
+         {
+diff --git a/src/nvidia/src/kernel/gpu/mem_mgr/mem_desc.c b/src/nvidia/src/kernel/gpu/mem_mgr/mem_desc.c
+index cff7468..3ade57b 100644
+--- a/src/nvidia/src/kernel/gpu/mem_mgr/mem_desc.c
++++ b/src/nvidia/src/kernel/gpu/mem_mgr/mem_desc.c
+@@ -4331,7 +4331,8 @@ NvU64 memdescGetAdjustedPageSize(
+         if (pageSize == 0)
+         {
+             pageSize = osGetPageSize();
+-            memdescSetPageSize(pMemDesc, AT_GPU, pageSize);
++            memdescSetPageSize(pMemDesc, AT_GPU,
++                (pageSize == 0x4000) ? RM_PAGE_SIZE : pageSize);
+         }
+     }
+ 
+diff --git a/src/nvidia/src/kernel/gpu/mem_mgr/mem_mgr.c b/src/nvidia/src/kernel/gpu/mem_mgr/mem_mgr.c
+index b5be360..10e3c60 100644
+--- a/src/nvidia/src/kernel/gpu/mem_mgr/mem_mgr.c
++++ b/src/nvidia/src/kernel/gpu/mem_mgr/mem_mgr.c
+@@ -1800,10 +1800,19 @@ _memmgrPickDefaultSysmemPageSize
+     // Only client allocations support the retrying an allocation.
+     NvBool bDefaultAllowLargePages = (pMemoryManager->bSysmemPageSizeDefaultAllowLargePages && bClientAllocation);
+ 
+-    // If large pages are not supported, return the OS page size.
++    // If large pages are not supported, return the OS page size (clamped to a valid GPU page size).
++    NvU64 defaultPageSize = osGetPageSize();
++    if (defaultPageSize != RM_PAGE_SIZE &&
++        defaultPageSize != RM_PAGE_SIZE_64K &&
++        defaultPageSize != RM_PAGE_SIZE_128K &&
++        defaultPageSize != RM_PAGE_SIZE_HUGE)
++    {
++        defaultPageSize = RM_PAGE_SIZE;
++    }
++
+     if (!bDefaultAllowLargePages)
+     {
+-        return osGetPageSize();
++        return defaultPageSize;
+     }
+ 
+     // Choose largest page size that fits the allocation
+@@ -1821,7 +1830,7 @@ _memmgrPickDefaultSysmemPageSize
+     }
+     else
+     {
+-        pageSize = osGetPageSize();
++        pageSize = defaultPageSize;
+     }
+ 
+     return pageSize;

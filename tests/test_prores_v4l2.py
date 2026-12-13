@@ -9,9 +9,14 @@ FFMPEG_PATCHES = [
     '0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch',
     '0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch',
     '0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch',
+    '0004-avcodec-v4l2_m2m-pass-ProRes-encoder-colour-tags.patch',
+    'ffmpeg-first-packet-headers.patch',
+    'ffmpeg-v4l2-early-eof.patch',
+    'ffmpeg-v4l2-output-color.patch',
 ]
 GST_PATCHES = ['0001-v4l2-add-ProRes-decoder-and-encoder.patch',
-               '0002-v4l2videodec-switch-to-a-supported-capture-format-be.patch']
+               '0002-v4l2videodec-switch-to-a-supported-capture-format-be.patch',
+               '0003-v4l2videoenc-offset-DTS-and-set-min-pts-when-B-frames.patch']
 
 
 def recipe(name, expression):
@@ -44,7 +49,7 @@ class ProResV4l2Tests(unittest.TestCase):
         text = (ROOT / 'packages/ffmpeg/PKGBUILD').read_text()
         self.assertIn('    --enable-v4l2-m2m \\\n', text)
         # ALARM's 2:9.1-2; the Aurora pkgrel sorts above it.
-        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-2.1')
+        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-2.2')
 
     def test_gst_plugins_good_installs_with_alarms_gstreamer_rebuilds(self):
         depends = recipe('gst-plugins-good', 'printf "%s\\n" "${depends[@]}"').split()
@@ -53,7 +58,7 @@ class ProResV4l2Tests(unittest.TestCase):
         self.assertIn('gstreamer>=1.28.9', depends)
         self.assertIn('gst-plugins-base-libs>=1.28.9', depends)
         self.assertFalse([d for d in depends if d.startswith('gst') and '=' in d and '>=' not in d])
-        self.assertEqual(recipe('gst-plugins-good', 'echo "$pkgver-$pkgrel"').strip(), '1.28.9-3.1')
+        self.assertEqual(recipe('gst-plugins-good', 'echo "$pkgver-$pkgrel"').strip(), '1.28.9-3.2')
         build = recipe('gst-plugins-good', 'declare -f build')
         # ALARM ships these plugins in gst-plugin-gtk, -qmlgl and -qml6.
         for option in ('gtk3', 'qt5', 'qt6'):

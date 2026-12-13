@@ -13,9 +13,19 @@ permissions:
 defaults:
   run:
     shell: bash
+# One run per pull request: a new push cancels the superseded PR run.
+# Every other event (push, dispatch, schedule) gets its own group and is never cancelled.
+concurrency:
+  group: packages-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   metadata:
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.AURORA_NAMESPACE_CI == 'on' && github.repository == 'aurora-silicon/alarm-aurora' &&
+          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && github.actor != 'dependabot[bot]')) &&
+          'namespace-profile-linux-amd64-build' || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
       kernel: ${{ steps.plan.outputs.kernel }}
@@ -80,8 +90,18 @@ jobs:
           print('touchid='+json.dumps(bool(touchid.intersection(names))))
           PY
       - run: |
+          # The Limine UKI tests exercise aurora-limine-update's hex parsing.
+          if ! awk 'BEGIN { exit (strtonum("0x1000") != 4096) }' 2>/dev/null; then
+            if ! command -v gawk >/dev/null; then
+              sudo apt-get update -o APT::Update::Error-Mode=any
+              sudo apt-get install -y --no-install-recommends gawk
+            fi
+            awk_bin=$(mktemp -d)
+            ln -s "$(command -v gawk)" "$awk_bin/awk"
+            export PATH="$awk_bin:$PATH"
+          fi
           python3 -m unittest discover -s tests -p 'test_*.py'
-          for file in packages/*/PKGBUILD scripts/* .github/ci/*.sh; do
+          for file in packages/*/PKGBUILD scripts/*; do
             [[ $file == *.py ]] || bash -n "$file"
           done
       # This runner has no pacman, so the unit tests above skip the check of
@@ -98,6 +118,8 @@ jobs:
             bash /src/scripts/test-aurora-vendor-initcpio
       - name: No recipe builds an older version than the published feed
         run: python3 scripts/check-published-versions.py
+      - name: Mesa recipe patches apply to the pinned commit with --fuzz=0
+        run: python3 scripts/check-mesa-patches.py
   fex-overlay:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -105,6 +127,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Reuse the signed ALARM root archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cache/base
+          key: alarm-base-v1-${{ hashFiles('images/base.json', 'keys/archlinuxarm-build-system.asc') }}
       - name: Exercise pacman upgrade with a mounted overlay
         run: |
           set -euo pipefail
@@ -132,6 +159,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Reuse the signed ALARM root archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cache/base
+          key: alarm-base-v1-${{ hashFiles('images/base.json', 'keys/archlinuxarm-build-system.asc') }}
       - name: Replace stock libfprint and fprintd with the Touch ID stack and roll back
         run: |
           set -euo pipefail
@@ -151,7 +183,13 @@ jobs:
   build:
     needs: metadata
     if: needs.metadata.outputs.packages != '[]'
-    runs-on: ${{ matrix.package == 'mesa-aurora-fex-guest' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: >-
+      ${{ vars.AURORA_NAMESPACE_CI == 'on' && github.repository == 'aurora-silicon/alarm-aurora' &&
+          contains(fromJSON('["aura","mesa-aurora"]'), matrix.package) &&
+          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && github.actor != 'dependabot[bot]')) &&
+          'namespace-profile-linux-arm64-8x16' ||
+          (matrix.package == 'mesa-aurora-fex-guest' && 'ubuntu-24.04' || 'ubuntu-24.04-arm') }}
     timeout-minutes: 360
     permissions:
       contents: read
@@ -159,13 +197,19 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 6
       matrix:
         package: ${{ fromJSON(needs.metadata.outputs.packages) }}
     steps: &package-steps
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Reuse the signed ALARM root archive
+        if: matrix.package != 'mesa-aurora-fex-guest'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cache/base
+          key: alarm-base-v1-${{ hashFiles('images/base.json', 'keys/archlinuxarm-build-system.asc') }}
       - name: Prepare build capacity for Firefox
         if: matrix.package == 'firefox'
         run: |
@@ -175,13 +219,8 @@ jobs:
           sudo fallocate -l 24G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
           free -g
           df -h "$GITHUB_WORKSPACE"
-      - name: Build package on the 32-vCPU GCP Spot pool
-        if: runner.environment == 'self-hosted' && matrix.package == 'linux-aurora'
-        env:
-          PACKAGE: ${{ matrix.package }}
-        run: bash .github/ci/build-alarm-on-gcp.sh "$PACKAGE" 2>&1 | tee build.log
       - name: Build package in signed ALARM root filesystem
-        if: runner.environment == 'github-hosted' && matrix.package != 'mesa-aurora-fex-guest' && matrix.package != 'aurora-flatpak-gl'
+        if: matrix.package != 'mesa-aurora-fex-guest' && matrix.package != 'aurora-flatpak-gl'
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/src" -w /src \
@@ -232,6 +271,7 @@ jobs:
         if: success()
         with:
           name: alarm-${{ matrix.package }}
+          compression-level: 0
           path: |
             out/packages/*.pkg.tar.*
             out/container/tmp/package-build/src/linux-*/build/base/.config
@@ -268,12 +308,10 @@ jobs:
     needs: metadata
     if: needs.metadata.outputs.kernel == 'true'
     runs-on: >-
-      ${{ vars.AURORA_ALARM_GCP_ARM64 == 'on' &&
-           github.repository == 'aurora-silicon/alarm-aurora' && github.event_name != 'pull_request' &&
-           (github.ref == 'refs/heads/main' ||
-            (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/edge-staging/') &&
-             format('{0}@{1}', github.ref, github.sha) == vars.AURORA_ALARM_GCP_EDGE_REVISION)) &&
-           fromJSON('{"group":"aurora-gcp-arm64","labels":"aurora-gcp-arm64"}') || 'ubuntu-24.04-arm' }}
+      ${{ vars.AURORA_NAMESPACE_CI == 'on' && github.repository == 'aurora-silicon/alarm-aurora' &&
+          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && github.actor != 'dependabot[bot]')) &&
+          'namespace-profile-linux-arm64-8x16' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 360
     permissions:
       contents: read

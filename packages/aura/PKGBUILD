@@ -1,7 +1,7 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
 pkgver=1.0.0b20
-pkgrel=1
+pkgrel=4
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
@@ -23,7 +23,7 @@ options=('!strip' '!debug')
 source=("aura::git+$url.git#commit=$_commit" build-qualification.json validate-qualification.py)
 sha256sums=('SKIP' 'b0cd8db8fff3e83f3588aece5e1fca11064a68c847a91baed19df0ec47346942' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
 prepare() {
-  rustup toolchain install 1.99.0 --profile minimal --target aarch64-unknown-none-softfloat
+  rustup toolchain install stable --profile minimal --target aarch64-unknown-none-softfloat
   [[ $(git -C aura rev-parse HEAD) == "$_commit" ]]
   local found=0
   if [[ -f aura/src/ctxr_exec.c || ! -f aura/src/monitor.c ]]; then found=1; fi
@@ -34,7 +34,7 @@ prepare() {
 }
 build() {
   cd aura
-  export RUSTUP_TOOLCHAIN=1.99.0
+  export RUSTUP_TOOLCHAIN=stable
   # Label post-tag builds <VERSION>-<count>-g<commit> (matching aura's version.sh,
   # aurora-silicon/aura#643) so Stage 2 downgrade checks can order commits within a
   # release; fall back to <VERSION>-g<commit> when v<VERSION> is not an ancestor.
@@ -67,14 +67,16 @@ build() {
 }
 package() {
   # Required on the installed system, not to build the bootloader. A Mach-O Mac
-  # needs the update-m1n1 that leaves boot.bin alone, or this aura could overwrite it.
+  # needs the update-aura that leaves boot.bin alone, or this aura could overwrite it.
   # A new aura reaches Stage 2 through the updater's aura-try trial.
-  depends=('asahi-scripts>=20260127.1' 'aurora-stage2-ctxr-slot' 'aurora-stage2-trial' 'uboot-aurora' "${_ctxr_kernel[@]}")
+  depends=('update-aura>=20261023-21' 'aurora-stage2-ctxr-slot' 'aurora-stage2-trial' 'uboot-aurora' "${_ctxr_kernel[@]}")
   # Building a PR candidate does not assert release/hardware qualification.
-  install -Dm644 aura/build/aura.bin "$pkgdir/usr/lib/asahi-boot/m1n1.bin"
-  install -d "$pkgdir/usr/lib/m1n1-neo"
-  ln -s ../asahi-boot/m1n1.bin "$pkgdir/usr/lib/m1n1-neo/m1n1.bin"
-  # An aura without the monitor: update-m1n1 then stops writing boot.bin on Mach-O Macs.
+  install -Dm644 aura/build/aura.bin "$pkgdir/usr/lib/aurora-boot/aura.bin"
+  # LEGACY-ASAHI(2027-02-28): keep legacy payload paths while updaters migrate.
+  install -d "$pkgdir/usr/lib/asahi-boot" "$pkgdir/usr/lib/m1n1-neo"
+  ln -s ../aurora-boot/aura.bin "$pkgdir/usr/lib/asahi-boot/m1n1.bin"
+  ln -s ../aurora-boot/aura.bin "$pkgdir/usr/lib/m1n1-neo/m1n1.bin"
+  # An aura without the monitor: update-aura then stops writing boot.bin on Mach-O Macs.
   if (( _monitor_free )); then
     install -Dm644 /dev/null "$pkgdir/usr/share/aura/monitor-free"
   fi

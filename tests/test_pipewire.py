@@ -23,6 +23,9 @@ PATCHES = [
     '1010-alsa-prepare-a-stream-again-after-its-start-failed.patch',
     '1011-alsa-announce-an-HDMI-DP-node-again-when-its-monitor.patch',
     '1012-alsa-use-the-ELD-product-name-as-the-HDMI-DP-node-an.patch',
+    '1013-impl-node-don-t-update-the-driver-pending-state.patch',
+    '1014-impl-node-remove-pending-from-peers-of-inactive-node.patch',
+    '1015-filter-graph-let-a-volume-control-carry-the-mute-sof.patch',
 ]
 
 
@@ -74,7 +77,7 @@ class PipeWireTests(unittest.TestCase):
         # speakerguardd-v2 requires it; stock PipeWire never provides it.
         text = (RECIPE / 'PKGBUILD').read_text()
         audio = text.split('package_pipewire-audio() {', 1)[1].split('\n}', 1)[0]
-        self.assertIn('pipewire-speaker-graph=2', audio)
+        self.assertIn('pipewire-speaker-graph=3', audio)
         # Level 2's fixes are applied in this build.
         for name in ('1006-filter-graph-keep-the-software-volume-at-unity-on-ev.patch',
                      '1007-alsa-back-off-a-refused-snd_pcm_start-and-rate-limit.patch',

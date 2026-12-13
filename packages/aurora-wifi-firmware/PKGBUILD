@@ -1,12 +1,12 @@
 pkgname=aurora-wifi-firmware
 pkgver=0.3
-pkgrel=6
+pkgrel=7
 pkgdesc='Keep the Wi-Fi and Bluetooth firmware on the stub firmware'"'"'s macOS restore image (read by HTTP ranges, applied at the next boot)'
 arch=('any')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aurora-installer/tree/main/tools/wifi-firmware'
 license=('MIT')
-_commit=28e555818bb232d0c707d60e7f5909331e88498f
+_commit=adfb62f3f703a2f78d0954e48cfa1b76b1db6762
 depends=('python' 'python-cryptography' 'util-linux' 'systemd')
 # lzfse is in-tree (packages/lzfse), so it cannot be a hard dependency of a
 # package the CI builds against the stock ALARM repositories; Aurora images
@@ -16,7 +16,7 @@ optdepends=('lzfse: decoding the stub firmware'"'"'s restore image (required for
 makedepends=('make')
 install=aurora-wifi-firmware.install
 source=("aurora-installer-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-installer/tar.gz/$_commit")
-sha256sums=('b5302b43dbf3f5ea442a66cb2b91abfb73bdbafaa7e74639f1f513ee1760c8bc')
+sha256sums=('03f0c7c9c8c50a7e9c7e4e5d72e6ccfb8568adf214d46a92818c73d830fa42ac')
 
 check() {
   cd "aurora-installer-$_commit"

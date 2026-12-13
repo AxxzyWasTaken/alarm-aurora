@@ -8,16 +8,16 @@ name: bootchain-sync
 on:
   pull_request:
     paths:
-      - packages/asahi-scripts/bootchain.py
-      - packages/asahi-scripts/test_bootchain.py
+      - packages/update-aura/bootchain.py
+      - packages/update-aura/test_bootchain.py
       - tests/bootchain-provenance.json
       - scripts/check-vendored-bootchain.py
       - .github/workflows/bootchain-sync.yml
   push:
     branches: [main]
     paths:
-      - packages/asahi-scripts/bootchain.py
-      - packages/asahi-scripts/test_bootchain.py
+      - packages/update-aura/bootchain.py
+      - packages/update-aura/test_bootchain.py
       - tests/bootchain-provenance.json
   schedule:
     - cron: "23 6 * * 1"

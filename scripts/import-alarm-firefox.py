@@ -9,7 +9,7 @@ touched it, with these PKGBUILD edits (see `edit_pkgbuild`):
   driver) and wayland-shm-texture2d.patch (SHM video frames on the Wayland
   WebRender compositor path are Texture2D, backport from Mozilla bug
   2084900); prepare() applies every *.patch source;
-- pkgrel N becomes N.3, so the rebuild replaces ALARM's firefox N;
+- pkgrel N becomes N.4, so the rebuild replaces ALARM's firefox N;
 - arch is aarch64 (the native builder's CARCH);
 - Arch's Google API key is for Arch Linux only, so it is not used: the build
   has no Google key (as any build without one);
@@ -33,11 +33,12 @@ PATH = 'extra/firefox'
 OURS = {
     'rdd-v4l2-request.patch': 'V4L2 stateless decoders in RDD (Mozilla bug 2080696)',
     'wayland-shm-texture2d.patch': 'Wayland SHM video textures are Texture2D (Mozilla bug 2084900 backport)',
+    'v4l2m2m-hw-encode.patch': 'V4L2 M2M hardware H.264/HEVC encoding in RDD',
 }
 # Besides PKGBUILD and LICENSE, every local file the recipe's source array
 # names is imported (local_sources), so a patch ALARM adds is never left behind.
 KEEP = ('PKGBUILD', 'LICENSE')
-SUBREL = 3
+SUBREL = 4
 
 
 def once(text, pattern, replacement, what):
@@ -93,6 +94,12 @@ def edit_pkgbuild(text, commit, patches):
     match = array(text, 'source')
     body = match[1].rstrip('\n') + ''.join(f'\n\n  # Aurora: {OURS[name]}\n  {name}' for name in patches) + '\n'
     text = text[:match.start()] + f'source=({body})' + text[match.end():]
+    text = once(
+        text,
+        r'(^pref\("browser\.gnome-search-provider\.enabled", true\);\n)(END$)',
+        r'\g<1>\n// Aurora: enable remote hardware video encoder for V4L2 M2M\npref("media.use-remote-encoder.video.platform", true);\n\g<2>',
+        'vendor.js remote video encoder pref',
+    )
     header = ('# aurora-builder: heavy\n'
               '# Aurora Silicon: Arch Linux ARM\'s firefox recipe (archlinuxarm/PKGBUILDs\n'
               f'# {PATH} at {commit[:12]}), imported by scripts/import-alarm-firefox.py;\n'

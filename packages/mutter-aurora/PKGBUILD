@@ -10,12 +10,14 @@
 # touchpad finger scrolling follows the touchpad scroll-speed setting. Each
 # stage view keeps its GL viewport within its own framebuffer, so a scaled
 # built-in panel next to several monitors is not squashed when the stage is
-# wider than GL's 16384 pixel viewport limit, and a PCI GPU behind the SoC's
-# platform PCIe bridge (an eGPU) is not taken for the integrated GPU. The
-# same patches are in fedora-aurora's mutter package.
+# wider than GL's 16384 pixel viewport limit, a PCI GPU behind the SoC's
+# platform PCIe bridge (an eGPU) is not taken for the integrated GPU, and
+# unplugged secondary GPUs are removed and their DRM/GBM fds released so
+# replugging an eGPU does not leave stale devices or leak driver references.
+# The same patches are in fedora-aurora's mutter package.
 pkgname=mutter-aurora
 _tag=51.1
-pkgver=51.1.aurora9
+pkgver=51.1.aurora10
 pkgrel=1
 pkgdesc="Window manager and compositor for GNOME, defaulting VRR-capable displays to variable refresh rate"
 url="https://gitlab.gnome.org/GNOME/mutter"
@@ -106,6 +108,7 @@ source=(
   0008-drm-lease-ignore-outputs-without-a-monitor.patch
   0009-clutter-stage-Keep-the-GL-viewport-within-the-view-s-framebuffer.patch
   0010-backends-udev-Don-t-treat-PCI-GPUs-behind-a-platform-bridge-as-integrated.patch
+  0011-backends-native-remove-unplugged-secondary-GPUs-and-release-their-fds.patch
 )
 b2sums=('0064caf6a85d9cb42d9544ad2dab31ef158a957d20d5a99aabe27f40986f128714f97a5cbe970c1aba1cb9c86f0b94f2f279a22072bbfefb9c0c7e715d7a411f'
         'f989bc2ceb52aad3c6a23c439df3bbc672bc11d561a247d19971d30cc85ed5d42295de40f8e55b13404ed32aa44f12307c9f5b470f2e288d1c9c8329255c43bf'
@@ -118,7 +121,8 @@ b2sums=('0064caf6a85d9cb42d9544ad2dab31ef158a957d20d5a99aabe27f40986f128714f97a5
         'bb2de77fdb912b9a72b073f4bfa03c0dbf7ba4b16308d199dc62589ad477626538e690389657fd01d9764d6eb627e0db0ab4d98f05245c28910ece8c0f1d550e'
         'c4958e328715b27509a9723e419730b1c86d4c0a57596c9fb92fa58e8a389f6bdffc1a7890fdc24c6e4bb67724e7e94bef9c04177c432386e789e33af5d6615d'
         '7e7805383725e28d816e6da6f61fe68da6a504c4945fd816fedc99ab79c4e8c4ca55ca10a1b127296ee569d574752c747940084fec9a431db48cf71dc42e9747'
-        'b1342bb1f98bb15aef94b9c42ef9c2e2a15a90b4c36fd8cfbc80253155b81eeb5f3829c89213674ba1b6fe4fc541b5c2ebcce4b498dedd843b5019afe40ef91c')
+        'b1342bb1f98bb15aef94b9c42ef9c2e2a15a90b4c36fd8cfbc80253155b81eeb5f3829c89213674ba1b6fe4fc541b5c2ebcce4b498dedd843b5019afe40ef91c'
+        '2fc4d4666933eb56649a7f6fb19ae72b6c41756a7eeb27a877abeaa343a646c69b6d2952db0b916a7eff37a67a6f98c5fc73f710db790937d899172d8c473e56')
 
 prepare() {
   cd mutter
@@ -132,6 +136,7 @@ prepare() {
   git apply -v "../0008-drm-lease-ignore-outputs-without-a-monitor.patch"
   git apply -v "../0009-clutter-stage-Keep-the-GL-viewport-within-the-view-s-framebuffer.patch"
   git apply -v "../0010-backends-udev-Don-t-treat-PCI-GPUs-behind-a-platform-bridge-as-integrated.patch"
+  git apply -v "../0011-backends-native-remove-unplugged-secondary-GPUs-and-release-their-fds.patch"
 }
 
 build() {

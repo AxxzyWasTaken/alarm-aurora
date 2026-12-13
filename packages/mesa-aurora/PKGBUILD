@@ -1,14 +1,14 @@
 pkgbase=mesa-aurora
 pkgname=('mesa-aurora' 'vulkan-aurora' 'opencl-rusticl-aurora' 'vulkan-lavapipe-aurora')
 epoch=1
-pkgver=26.3.0_devel.202612070125.73256d5c5e0
+pkgver=27.0.0_devel.202612122303.a4a28276bee
 pkgrel=1
 pkgdesc='Aurora Gallium, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/mesa'
 license=('MIT')
-_commit=73256d5c5e0b4b68b30fd657dd789994744019ec
+_commit=a4a28276bee9be8ddcc8641e11a5c2d94090a121
 # Matched to the DRM UAPI in aurora-silicon/linux main.
 # Native GL/Honeykrisp link neither LLVM nor SPIRV-Tools; software drivers
 # retain those runtimes in their separate packages. Arch Linux ARM moves both
@@ -33,7 +33,7 @@ source=("mesa::git+$url.git#commit=$_commit"
 noextract=(syn-2.0.87.tar.gz quote-1.0.35.tar.gz proc-macro2-1.0.86.tar.gz
            unicode-ident-1.0.12.tar.gz paste-1.0.14.tar.gz rustc-hash-2.1.1.tar.gz)
 sha256sums=('SKIP'
-            '93a9986aadcd0958a52630761369a3d7df40968c29a2912f20292dbb8c5d9739'
+            'ab3635d3d82eff51be6672baeec62c5f870f8f58e5d82fe473ad79ccc3312f03'
             '25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d'
             '291ec9ab5efd934aaf503a6466c5d5251535d108ee747472c3977cc5acc868ef'
             '5e719e8df665df0d1c8fbfd238015744736151d4445ec0836b8e628aae103b77'
@@ -44,9 +44,9 @@ options=('!debug')
 _options=(-Dplatforms=x11,wayland
   -Dgallium-drivers=asahi,radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe
   -Dvulkan-drivers=asahi,amd,intel,intel_hasvk,nouveau
-  -Damd-use-llvm=false -Dgallium-va=enabled
+  -Damd-options= -Dgallium-va=enabled
   -Degl=enabled -Dgbm=enabled -Dglx=dri -Dgles1=enabled -Dgles2=enabled
-  -Dglvnd=enabled -Dvideo-codecs=all -Dvulkan-layers=
+  -Dglvnd=enabled -Dvideo-codecs=all -Dvulkan-layers=device-select
   -Dexpat=enabled -Dzstd=enabled -Dlmsensors=enabled -Dlibunwind=disabled -Dvalgrind=disabled)
 # arch-meson's flags without --auto-features enabled, which would require
 # features this driver set cannot have, such as the VA front end.
@@ -66,6 +66,7 @@ build() {
   local _tools_options=("${_options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=asahi,swrast}")
   _tools_options=("${_tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=asahi,zink,softpipe}")
   _tools_options=("${_tools_options[@]/#-Dgallium-va=*/-Dgallium-va=disabled}")
+  _tools_options=("${_tools_options[@]/#-Dvulkan-layers=*/-Dvulkan-layers=}")
   _meson mesa tools "${_tools_options[@]}" -Dllvm=enabled -Ddraw-use-llvm=true -Dgallium-rusticl=true -Dbuild-tests=false
   ninja -C tools -j "${OMARCHY_BUILD_JOBS:-10}" \
     src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc \
@@ -86,7 +87,10 @@ check() {
   export MESA_GIT_SHA1_OVERRIDE=$_commit
   meson test -C build --print-errorlogs \
     --num-processes "${OMARCHY_BUILD_JOBS:-10}" || return 1
-  strings "$srcdir/mesa-stage/usr/lib/libvulkan_asahi.so" | \
+  # Mesa renames libvulkan_asahi.so to libvulkan_aurora.so; check whichever it built.
+  local vulkan=$srcdir/mesa-stage/usr/lib/libvulkan_aurora.so
+  [[ -e $vulkan ]] || vulkan=$srcdir/mesa-stage/usr/lib/libvulkan_asahi.so
+  strings "$vulkan" | \
     grep -F "(git-${_commit:0:10}), Borealis" || return 1
   readelf -h "$srcdir/tools/src/gallium/targets/rusticl/libRusticlOpenCL.so.1.0.0" | \
     grep -q 'Machine:.*AArch64' || return 1
@@ -94,6 +98,10 @@ check() {
     grep -q 'Machine:.*AArch64' || return 1
   grep -F '"library_path": "/usr/lib/libvulkan_lvp.so"' \
     "$srcdir/tools/src/gallium/targets/lavapipe/lvp_icd.aarch64.json" || return 1
+  readelf -h "$srcdir/mesa-stage/usr/lib/libVkLayer_MESA_device_select.so" | \
+    grep -q 'Machine:.*AArch64' || return 1
+  grep -F '"library_path": "libVkLayer_MESA_device_select.so"' \
+    "$srcdir/mesa-stage/usr/share/vulkan/implicit_layer.d/VkLayer_MESA_device_select.json" || return 1
   # Nothing in the native GL/Vulkan stage may follow the system's LLVM or SPIRV-Tools.
   [[ -d $srcdir/mesa-stage ]] || return 1
   local binary dependencies
@@ -109,11 +117,11 @@ check() {
 package_mesa-aurora() {
   pkgdesc='Aurora OpenGL, PCIe eGPU Gallium, and VA-API drivers'
   depends=('expat' 'glibc' 'gcc-libs' 'libdrm' 'libelf' 'libglvnd' 'libx11' 'libxcb' 'libxext'
-           'libxshmfence' 'libxxf86vm' 'lm_sensors' 'wayland' 'zlib' 'zstd'
-           'vulkan-mesa-implicit-layers')
-  provides=("mesa=$epoch:$pkgver" 'mesa-libgl' 'opengl-driver' 'libgbm.so' 'libva-mesa-driver')
-  conflicts=('mesa' 'libva-mesa-driver')
-  replaces=('libva-mesa-driver')
+           'libxshmfence' 'libxxf86vm' 'lm_sensors' 'wayland' 'zlib' 'zstd')
+  provides=("mesa=$epoch:$pkgver" 'mesa-libgl' 'opengl-driver' 'libgbm.so' 'libva-mesa-driver'
+            "vulkan-mesa-implicit-layers=$epoch:$pkgver" "vulkan-mesa-device-select=$epoch:$pkgver")
+  conflicts=('mesa' 'libva-mesa-driver' 'vulkan-mesa-implicit-layers' 'vulkan-mesa-device-select')
+  replaces=('libva-mesa-driver' 'vulkan-mesa-implicit-layers' 'vulkan-mesa-device-select')
   cp -a "$srcdir/mesa-stage/usr" "$pkgdir/"
   rm "$pkgdir"/usr/lib/libvulkan_*.so
   rm "$pkgdir"/usr/share/vulkan/icd.d/*.json
@@ -131,7 +139,10 @@ package_vulkan-aurora() {
   conflicts=('vulkan-asahi' 'vulkan-asahi-aurora' 'vulkan-radeon' 'vulkan-intel' 'vulkan-nouveau')
   replaces=('vulkan-asahi-aurora')
   install -d "$pkgdir/usr/lib" "$pkgdir/usr/share/vulkan/icd.d"
-  for drv in asahi radeon intel intel_hasvk nouveau; do
+  # The Borealis driver is libvulkan_aurora.so once Mesa renames it, libvulkan_asahi.so before.
+  local borealis=aurora
+  [[ -e $srcdir/mesa-stage/usr/lib/libvulkan_aurora.so ]] || borealis=asahi
+  for drv in $borealis radeon intel intel_hasvk nouveau; do
     install -Dm755 "$srcdir/mesa-stage/usr/lib/libvulkan_${drv}.so" "$pkgdir/usr/lib/libvulkan_${drv}.so"
   done
   cp -a "$srcdir"/mesa-stage/usr/share/vulkan/icd.d/*.json "$pkgdir/usr/share/vulkan/icd.d/" 

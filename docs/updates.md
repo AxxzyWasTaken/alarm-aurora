@@ -12,19 +12,19 @@ section at `https://aurorasilicon.org/alarm-aurora/<channel>/aarch64`. `<channel
 input; the default, `testing`, is today's URL. The Aurora key is locally signed in the image and shipped
 by `aurora-keyring`, whose install script imports added keys on every upgrade.
 
-On a kernel, aura or U-Boot update (and after a kernel removal), the `95-m1n1-install.hook` pacman hook
-that Aurora's `asahi-scripts` ships runs `update-m1n1` once after the transaction, and mkinitcpio
-rebuilds the initramfs with the `asahi` and `aurora-vendor` hooks, which read this Mac's firmware from
-the ESP at boot. `update-m1n1` composes aura, the newest installed kernel's device trees
+On a kernel, aura or U-Boot update (and after a kernel removal), the `95-update-aura-install.hook` pacman hook
+that Aurora's `update-aura` ships runs `update-aura` once after the transaction, and mkinitcpio
+rebuilds the initramfs with the `aurora` (and legacy `asahi`) and `aurora-vendor` hooks, which read this Mac's firmware from
+the ESP at boot. `update-aura` composes aura, the newest installed kernel's device trees
 (`/usr/lib/modules/<release>/dtbs`) and U-Boot into the ESP Stage 2. GRUB boots with the device tree
 U-Boot hands it, so there is no `/boot/dtb` link to keep.
 
-The updater is fedora-aurora's (aurora-silicon/fedora-aurora#193): `packages/asahi-scripts/bootchain.py`,
-its test suite, the units and the preset are Fedora's `packages/update-m1n1` files byte for byte
+The updater is fedora-aurora's (aurora-silicon/fedora-aurora#193): `packages/update-aura/bootchain.py`,
+its test suite, the units and the preset are Fedora's `packages/update-aura` files byte for byte
 (`tests/test_update_m1n1.py` checks their git blob ids). `bootchain_arch.py` gives that code Arch's
 paths: flat `dtbs` directories, `/boot/vmlinuz-<pkgbase>` mapped to its package's kernel, no `/boot/dtb`,
 and a `pacman -R` refusal. The kernel, aura and U-Boot packages depend on `aurora-stage2-trial`, which
-only this `asahi-scripts` provides, so a stock asahi-alarm `asahi-scripts` cannot satisfy them.
+only `update-aura` provides (`provides`/`conflicts`/`replaces` `asahi-scripts`), so a stock asahi-alarm `asahi-scripts` cannot satisfy them.
 
 ### Device trees and the next boot
 
@@ -43,31 +43,30 @@ SHA-256, root is on NVMe, no DT-described device is still in deferred probe (deb
 `devices_deferred`), every enabled DCP has a bound driver, and no installed kernel needs an older DT ABI
 generation. It saves `<target>.prev`, renames `.next` over the live image, flushes the ESP, verifies the
 live SHA-256 and removes the marker; a failed write or read-back restores the previous image and keeps
-the candidate. A DT device can still be deferred when the service starts and bind moments later
-(apple-mcc waits for the DCP to retire the boot framebuffer, a hot-enumerated PCIe function for its
-supplier), so before `update-m1n1` takes its lock the service runs `bootchain_arch.py --wait-probe`: it
-waits for every DT device it saw deferred to bind or go away, rechecking on each kernel uevent and after
-five seconds without one, since a device the kernel is probing again is off the deferred list without a
-sign. A device that never binds leaves the trial uncommitted, to the guard. `aurora-stage2-guard.timer`
-reboots a trial that has not committed after twelve minutes, covering a boot that feeds the hardware
-watchdog but never passes the checks.
+the candidate. `aurora-stage2-guard.timer` reboots a trial that has not committed after twelve minutes,
+covering a boot that feeds the hardware watchdog but never passes the checks.
 
 After a fallback the commit service logs one line, keeps the working image and leaves `.next` and
 `.next.json` for inspection; the recorded attempt means that exact candidate is never armed again
-automatically. Any change to the Stage 2 inputs (kernel device trees, aura, U-Boot or `/etc/m1n1.conf`)
+automatically. That also happens if a trial boot is powered off or rebooted before root is unlocked
+(for example at the LUKS passphrase prompt), because Stage 1 has already marked `aura-try` `spent`
+before loading the candidate. To try that exact staged candidate again on the next reboot once the
+system is ready, run `sudo update-aura --retry` (it re-verifies the staged candidate, the matching
+kernel, the Stage 1 target proof and the DT ABI guard before rearming `aura-try`). Any change to
+the Stage 2 inputs (kernel device trees, aura, U-Boot or `/etc/aura.conf` / `/etc/m1n1.conf`)
 is a new candidate with its own trial, also on the same kernel release, and the previous candidate is
 kept as `.failed-<sha256>`. A commit marks its record `committed`, so reverting to that exact image is
 trialled again. Once a trial boot has committed, the rest of that boot is an ordinary boot and pacman
 updates can stage the next candidate. Records named after a kernel release (asahi-scripts 20261023-4)
 still block the candidate whose hash they contain. `journalctl -u aurora-stage2-commit -u aurora-stage2-guard` shows the outcome.
-`asahi-scripts`' install script applies `90-aurora-stage2.preset` on install and on the upgrade that brings
+`update-aura`'s install script applies `90-aurora-stage2.preset` on install and on the upgrade that brings
 the units (`systemctl --preset-mode=enable-only preset`), as Fedora's `%systemd_post` and `%triggerun` do.
 
 Nothing is written to the ESP unless this boot shows that Stage 1 loads the target (fedora-aurora#452).
 A Stage 1 from aura 1.0.0b12 on records the SHA-256 of the image it loaded in
 `/chosen/aurora,boot-security`, and the target must have it. With an older Stage 1 that has aura-try, the
 target must exist and carry the running Stage 2's version. A candidate whose aura release is older than
-the running Stage 2's is not written either (`sudo env AURORA_STAGE2_ALLOW_DOWNGRADE=1 update-m1n1` once
+the running Stage 2's is not written either (`sudo env AURORA_STAGE2_ALLOW_DOWNGRADE=1 update-aura` once
 to allow it). In both cases pacman's kernel update still completes, and the updater names the file Stage 1
 loads, for example `Stage 1 loads aura/stage2.bin, not m1n1/boot-ctxr.bin: not touching the boot chain`.
 A trial this updater armed that never booted is withdrawn when it fails either check.
@@ -79,17 +78,14 @@ as fedora-aurora's `packages/kernel-aurora/dtb-abi`). Trees may change within a 
 older kernels cannot boot with needs a higher one. A kernel without the file counts as generation 1 (declaring it changed no device tree) and
 a malformed value is refused. While any installed kernel (another kernel package, or a
 `/boot/vmlinuz-<name>` GRUB still offers whose package is gone) has a lower generation than the newest
-kernel's trees, `update-m1n1` refuses: Stage 2 stays as it is, and the message lists those kernels with a
+kernel's trees, `update-aura` refuses: Stage 2 stays as it is, and the message lists those kernels with a
 `sudo pacman -R $(pacman -Qqo ...)` command. Nothing is removed automatically; removing them runs the hook
-again and the new trees go in. A locally built or unpackaged kernel that has no `dtbs` directory
-is skipped as a DTB source when another installed kernel provides `dtbs`, while its DT ABI
-generation (defaulting to 1) is still checked against the selected trees; if no installed kernel
-has `dtbs`, Stage 2 is kept.
+again and the new trees go in. A kernel that has no `dtbs` directory is refused the same way.
 
 ### Checking updater changes
 
 `.github/workflows/stage2.yml` runs on changes to the updater, the boot-chain recipes and these tests.
-One job runs the shared and Arch suites with dtc, plus shellcheck. The other builds `asahi-scripts` in
+One job runs the shared and Arch suites with dtc, plus shellcheck. The other builds `update-aura` in
 the signed ALARM root (its `check()` runs both suites) and runs `scripts/test-stage2-transactions` there:
 real pacman transactions install synthetic kernels built with `linux-aurora`'s own install lines and
 synthetic aura/U-Boot inputs, and check the first write, the `.old` backup, the generation refusal while

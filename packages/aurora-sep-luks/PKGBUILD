@@ -1,11 +1,11 @@
 pkgname=aurora-sep-luks
 pkgver=0.3.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Unlock LUKS2 volumes with the Apple Secure Enclave (aurora-sep-cryptenroll, aurora-sep-fde, cryptsetup token, PAM)'
 arch=('aarch64')
 url='https://github.com/aurora-silicon/aurora-sep-userspace'
 license=('MIT')
-_commit=068b56677595bd5db90769c633f3cb21d91da27d
+_commit=9f762250c4edd43a7193955bfad346a1268cf93a
 makedepends=('gcc' 'make' 'pkgconf' 'cryptsetup' 'json-c' 'pam')
 optdepends=('mkinitcpio: open SEP-sealed volumes, root included, in a systemd-based initramfs (aurora-sep hook)')
 install=aurora-sep-luks.install
@@ -13,7 +13,7 @@ install=aurora-sep-luks.install
 backup=('etc/aurora-sep/fde.conf')
 source=("aurora-sep-userspace-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-sep-userspace/tar.gz/$_commit"
         'sep-fde-pam' 'aurora-sep-fde-pam.hook')
-sha256sums=('f34a2d044543a11edf2ed2e27a5255871051f52c68b8f2d0e1642267fcb3208d'
+sha256sums=('744d1f50c5cde4a0826795008a65c0211174402a46cdb76e8a76df12e771bf5e'
             '7a16323a650506a74bbaa4159bdb136e14a24c058c03e26cf40185f0ea0d2802'
             'f555e8358efc2acb9a52a463f78f29e26d3cd53c508c3fdccc2f004a6008342e')
 

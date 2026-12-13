@@ -1,0 +1,149 @@
+# Maintainer: Jos Dehaes <jos.dehaes@gmail.com>
+# Maintainer: Matthias Kurz <m.kurz@irregular.at>
+
+# asahi-alarm's recipe (asahi-alarm/PKGBUILDs 8648855) with Aurora's
+# update-m1n1, which replaces the tag's copy: on Mach-O Macs it writes
+# boot-ctxr.bin and never touches boot.bin.
+# The aurora repository is listed first, so this shadows asahi-alarm's updates.
+#
+# The tag's macsmc-battery units and udev rule are not installed: UPower owns
+# the battery charge limit (upower-aurora hands a limit they saved to UPower).
+#
+# update-aura is Fedora's trial-then-commit Stage 2 updater
+# (aurora-silicon/fedora-aurora#193, #207, #232, #251, #324, #368, #372, #453):
+# bootchain.py and test_bootchain.py are fedora-aurora's packages/update-aura
+# files byte for byte, as are the units and
+# the preset; bootchain_arch.py only gives them Arch's paths. A kernel update
+# composes <stage2>.next, arms aura's one-shot aura-try and keeps the live image
+# until aurora-stage2-commit.service accepts the trial boot. The hook replaces
+# the tag's 95-m1n1-install.hook so that a kernel removal runs it too. Each
+# composed Stage 2 goes through aurora-secboot's "stage2 hook" when that is
+# installed, which signs it with the owner's Stage 2 key for an owner-key
+# Stage 1; the stage2-sign-hook marker tells aurora-secboot stage1 build so.
+pkgname=update-aura
+pkgver=20261023
+pkgrel=24
+pkgdesc='Aurora Silicon Stage 2 updater and maintenance scripts'
+arch=('any')
+url='https://github.com/aurora-silicon/alarm-aurora'
+license=('MIT')
+depends=('bash' 'coreutils' 'dtc' 'gzip' 'python' 'util-linux')
+checkdepends=('dtc' 'python')
+# aura requires aurora-stage2-ctxr-slot: an aura without the monitor must never
+# reach boot.bin through a stock update-m1n1, whatever its version. The kernel,
+# aura and U-Boot require aurora-stage2-trial, this trial-aware updater.
+# LEGACY-ASAHI(2027-02-28): provide/replace asahi-scripts for seamless upgrades.
+provides=('aurora-stage2-ctxr-slot=1' 'aurora-stage2-trial=1' "asahi-scripts=${pkgver}-${pkgrel}")
+conflicts=('asahi-scripts')
+replaces=('asahi-scripts')
+source=("asahi-scripts-${pkgver}.tar.gz::https://github.com/asahi-alarm/asahi-scripts/archive/refs/tags/${pkgver}.tar.gz"
+        update-aura
+        95-update-aura-install.hook
+        bootchain.py
+        bootchain_arch.py
+        test_bootchain.py
+        test_bootchain_arch.py
+        aurora-stage2-commit
+        aurora-stage2-commit.service
+        aurora-stage2-guard.service
+        aurora-stage2-guard.timer
+        90-aurora-stage2.preset
+        functions.sh
+        initcpio-hook-aurora)
+install=update-aura.install
+sha256sums=(
+  '64c7e8d50f7ad37d58a64d1f1bc7c8848d7507093f40172e6dbce75c72b26ce4'
+  'a0382425fb2ad35261c89301d4875497e020516bd91af0ba83f0503c9bdf6c8d'
+  'bd6afb8f6495691f81e45e9ce1bd5029127c4dd744a949a4a783a949e4642322'
+  '2d876f624947835b282111c370def7236844ddda03aceeefe4eb0bebac9caf4a'
+  'f3679cab4b637a51fbe3655eac8514d2e58d210a70e68a8c5c0080b53fd1028b'
+  '05cc7f9b9405246c4ec53c94e8cee24744894de8075f3f0cb1cc6d5ae57ef0d6'
+  '77f5a4d6bb3539636e3f71a4cc90b07f06b3bd8d4eac4e220043b319fbd34da9'
+  'ddcc67b182a2512a4ef84a4a7d703a07b624b083cc4b8e22e111f70d7d2f8148'
+  '351b305d08d164b6d6532a294c4d30dd3db30ac27f61d1578b2d4548e93f69db'
+  '928be314b2b5a6d44ef95ff974074ed6aea3be0e2f3a7256298b0b3e1b15a46f'
+  '8bff7e48405ab6ea7472946dbbcf4d037182d386e8aef86851480a75510a5aa8'
+  '5a75c10decc6f75a8c3b917461052611f9c629644dc6345191c3ab0a63bcd4b2'
+  '8bd2a28377b57da2a44197656d2dd8e04864333bacb5f3652d242f322f427baf'
+  'ff003b78e5aa14131aa17bc9812f444f99d6829c09da627c45d874c1c90d48a0'
+)
+b2sums=(
+  'd39055c0fea22fd52821197bdb78610ab943e5e1418d344795dab82b381b94eddd89641bdf60357411b2c14caf96eb19a4a23bd258d3a00127e70679a7ca8770'
+  'a4afe6ee9c6d8905f7c0ea66c9b41f40759c90c141f1ab712ec1e4a8d0f9af743920e800de0023c2029136f50f93460bd8febf114e3ba1e7eaeb03e5b7617e9b'
+  '6fdd4967483eb6311fbe46e4793acdb755d987d2c8e422e2eed4a16b4886b03cea16b4bd9babe8d7557145a2843d5c94634b8cbeb411e833eec34aeebd380116'
+  '52d5015ebaac2b8862dd15f0f33b7aee9a92bf7b6abe48409f39c00b2e318e336b5299caa02b70f7bcf22e9617e13618e3fffaede9e3ae7b051d8016f087d71a'
+  '6e57e1b7d7c873a425d75b2b3fe5c19005c0a90261faf319188be5d7db398e7bf7c8889b61133a77e78b03eb4cb392b4122b714bed751c0332bdf9993d7a112c'
+  'dd1ad9223a7a7eec1ac59cacd0f4496096fe4aa46ab075ea6e381f398d40259939f46153e11adc8c6061dc770ffdcf0691dcf8b52fb9a2cbc2d9a73b297bef25'
+  'c424bdcc347de13a39882a42db6e6832cca1f9b6287f788c502242f13e683af726978fe3c392a9e658ce3b0c2c97535a6e23bda7c21e06c1389554b43f0d0b64'
+  '00644910eada656973c9127e742b68eea6c2588daa77558b64f661bc1d37d9ab42f1216aa980cd56cce6028c02f4a409babe9ef9339b9ff74452edc2a6acf07f'
+  '5e215383236fdb525a67ddb8be325b0568dd3272b49f45d5bb554d9ca9f0556daae38e0ad3f12d096b325e1cc288cb5848b077f6d92fb3182bf0ee2e5866a860'
+  '37b2783c11677fdf0a7f5e83fcfba1a474e62bf0094f1c7fd53aadc753e9edb3dc5742a0de5b51fd4caee0a66577d6446b41162b4090449ddad2dde06c0c1a8d'
+  '006a2930c3975d225729c7fcd07e8ec4dd04caec9544ad5020a41fd60a5edcb9b13f22d1596ae219f3123e7cb359a7248cd04d6621d5058f46c8e44d99153dac'
+  '04cdd2b88f127cdea110ec325078af95762c3ab05fd84cba40e33c10a3c070630bdc545c7fbef3c8e83d522748e3d2014853a614c1ced40e40df1e31a1c9b098'
+  '93ae0ee5ad459c963c7a94229db6a3ddb78dc819095a5174781cf2122f5e5288d375ed5198601b995442fde8a98dc1ddbd2a30bfa3657b5c1ff1d6676658b3dc'
+  '965016153b195c42d4ae370cb42bb11a2b48f86f2fc35008219ab1cbf7f57af301f5c95252218f18411155c9d978eab1c0d21756bac5715ebbe0aebcc3495895'
+)
+
+prepare() {
+  cd "${srcdir}/asahi-scripts-${pkgver}"
+
+  install -m755 "${srcdir}/update-aura" update-m1n1
+  install -m644 "${srcdir}/95-update-aura-install.hook" libalpm/hooks/95-m1n1-install.hook
+  install -m644 "${srcdir}/functions.sh" functions.sh
+  install -m644 "${srcdir}/initcpio-hook-aurora" initcpio/hooks/asahi
+  # The initramfs UUID parser needs coreutils tr (which BusyBox may omit) and
+  # the Aurora vendor-firmware helper path.
+  sed -i '/# Hook dependencies/a\    add_binary /usr/bin/tr\n    add_file /usr/share/aurora-vendor-firmware/functions.sh' initcpio/install/asahi
+}
+
+build() {
+  cd "${srcdir}/asahi-scripts-${pkgver}"
+
+  make PREFIX=/usr DESTDIR=${pkgdir} all
+}
+
+check() {
+  cd "${srcdir}"
+
+  python3 test_bootchain.py
+  python3 test_bootchain_arch.py
+}
+
+package() {
+  cd "${srcdir}/asahi-scripts-${pkgver}"
+
+  make PREFIX=/usr DESTDIR=${pkgdir} install-arch
+  # The tag's macsmc-battery units would write the charge limit beside UPower.
+  make PREFIX=/usr DESTDIR=${pkgdir} uninstall-macsmc-battery
+  # Remove dead upstream extras (aurora-diag/aurora-firstboot replace them;
+  # asahi-fwupdate invokes asahi-fwextract which Aurora does not ship) and
+  # match Fedora's Aurora hwdb filename.
+  rm -f "$pkgdir/usr/bin/asahi-diagnose" \
+        "$pkgdir/usr/bin/asahi-fwupdate" \
+        "$pkgdir/usr/bin/first-boot" \
+        "$pkgdir/usr/lib/systemd/system/first-boot.service"
+  if [[ -f "$pkgdir/usr/lib/udev/hwdb.d/65-autosuspend-override-asahi-sdhci.hwdb" ]]; then
+    mv "$pkgdir/usr/lib/udev/hwdb.d/65-autosuspend-override-asahi-sdhci.hwdb" \
+       "$pkgdir/usr/lib/udev/hwdb.d/65-autosuspend-override-aurora-sdhci.hwdb"
+  fi
+  rm -f "$pkgdir/usr/share/libalpm/hooks/95-m1n1-install.hook"
+  install -Dm644 "${srcdir}/95-update-aura-install.hook" "$pkgdir/usr/share/libalpm/hooks/95-update-aura-install.hook"
+  install -Dm755 "${srcdir}/update-aura" "$pkgdir/usr/bin/update-aura"
+  # LEGACY-ASAHI(2027-02-28): keep update-m1n1 alias for existing scripts and muscle memory.
+  ln -sf update-aura "$pkgdir/usr/bin/update-m1n1"
+  install -Dm644 functions.sh "$pkgdir/usr/share/aurora-vendor-firmware/functions.sh"
+  install -Dm644 "$pkgdir/usr/lib/initcpio/hooks/asahi" "$pkgdir/usr/lib/initcpio/hooks/aurora"
+  install -Dm644 "$pkgdir/usr/lib/initcpio/install/asahi" "$pkgdir/usr/lib/initcpio/install/aurora"
+  install -Dm644 "$srcdir/asahi-scripts-${pkgver}/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  cd "${srcdir}"
+  install -Dm644 -t "$pkgdir/usr/libexec/aurora" bootchain.py bootchain_arch.py
+  install -Dm755 aurora-stage2-commit "$pkgdir/usr/libexec/aurora/aurora-stage2-commit"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" aurora-stage2-commit.service \
+    aurora-stage2-guard.service aurora-stage2-guard.timer
+  install -Dm644 90-aurora-stage2.preset "$pkgdir/usr/lib/systemd/system-preset/90-aurora-stage2.preset"
+  # aurora-secboot stage1 build --enforce looks for this marker before it builds
+  # a Stage 1 that refuses unsigned Stage 2s.
+  install -Dm644 /dev/null "$pkgdir/usr/share/aurora/stage2-sign-hook"
+}

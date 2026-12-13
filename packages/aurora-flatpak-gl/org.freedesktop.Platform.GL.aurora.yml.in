@@ -39,6 +39,7 @@ cleanup:
   - /lib/cmake
   - /lib/pkgconfig
   - /share/pkgconfig
+  - /share/wayland-protocols
   - /share/clc
   - /share/build-python
   - /share/doc
@@ -121,6 +122,19 @@ modules:
         url: https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz
         sha256: d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f
 
+  # Mesa needs wayland-protocols >= 1.50; the Freedesktop 25.08 SDK ships
+  # 1.48. Build-only: the protocol XML and .pc file are cleaned out.
+  - name: wayland-protocols
+    buildsystem: meson
+    builddir: true
+    config-opts:
+      - -Dtests=false
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/wayland/wayland-protocols.git
+        tag: '1.50'
+        commit: 3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8
+
   - name: mesa
     buildsystem: meson
     builddir: true
@@ -170,6 +184,10 @@ modules:
       # same file names as GL.default so ours take those slots.
       - mkdir -p ${FLATPAK_DEST}/vulkan ${FLATPAK_DEST}/glvnd
       - mv ${FLATPAK_DEST}/share/vulkan/icd.d ${FLATPAK_DEST}/vulkan/icd.d
+      - |
+        if [ -f "${FLATPAK_DEST}/vulkan/icd.d/aurora_icd.aarch64.json" ] && [ ! -e "${FLATPAK_DEST}/vulkan/icd.d/asahi_icd.aarch64.json" ]; then
+          printf '{"comment":"Masked by org.freedesktop.Platform.GL.aurora; Borealis is loaded via aurora_icd.aarch64.json."}\n' > "${FLATPAK_DEST}/vulkan/icd.d/asahi_icd.aarch64.json"
+        fi
       - mv ${FLATPAK_DEST}/share/vulkan/implicit_layer.d ${FLATPAK_DEST}/vulkan/implicit_layer.d
       - mv ${FLATPAK_DEST}/share/glvnd/egl_vendor.d ${FLATPAK_DEST}/glvnd/egl_vendor.d
       - sed -i "s|\"libEGL_mesa.so.0\"|\"${FLATPAK_DEST}/lib/libEGL_mesa.so.0\"|" ${FLATPAK_DEST}/glvnd/egl_vendor.d/50_mesa.json

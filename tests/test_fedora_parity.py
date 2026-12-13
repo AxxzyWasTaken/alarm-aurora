@@ -210,6 +210,10 @@ class ParityTests(unittest.TestCase):
             refs.mkdir(parents=True)
             for branch in ('25.08', '26.08'):
                 (refs / branch).touch()
+                icd_dir = root / 'deploy' / branch / 'files/vulkan/icd.d'
+                icd_dir.mkdir(parents=True)
+                (icd_dir / 'asahi_icd.aarch64.json').write_text(
+                    '{"file_format_version":"1.0.0","ICD":{"library_path":"libvulkan_asahi.so"}}\n')
             overrides.write_text('[Environment]\nVK_DRIVER_FILES=/admin/custom.json\nOTHER=keep\n')
             helper = GL / 'aurora-flatpak-gl'
             flatpak = root / 'flatpak'
@@ -218,12 +222,13 @@ printf '%s\n' "$*" >> "$TEST_LOG"
 case $1 in
   remotes) echo aurora-gl ;;
   list) printf '%s\n' org.freedesktop.Platform.GL.aurora/aarch64/25.08 org.freedesktop.Platform.GL.aurora/aarch64/26.08 ;;
+  info) printf '%s/deploy/%s\n' "$TEST_ROOT" "${4##*/}" ;;
   override) printf '%s\n' "${3#--env=}" >> "$TEST_OVERRIDES" ;;
 esac
 ''')
             flatpak.chmod(0o755)
             env = {**os.environ, 'PATH': str(root) + ':' + os.environ['PATH'],
-                   'TEST_LOG': str(log), 'TEST_OVERRIDES': str(overrides),
+                   'TEST_LOG': str(log), 'TEST_OVERRIDES': str(overrides), 'TEST_ROOT': str(root),
                    'AURORA_FLATPAK_GL_REPO': str(repo), 'AURORA_FLATPAK_GL_OVERRIDES': str(overrides)}
             for action in ('enable', 'enable', 'disable'):
                 subprocess.run(['bash', str(helper), action], env=env, check=True)
@@ -249,6 +254,16 @@ esac
             resolved.write_text('CONFIG_SPI_HID_APPLE_OF=y\n# CONFIG_APPLE_SEP is not set\n')
             with self.assertRaisesRegex(ValueError, 'CONFIG_APPLE_SEP'):
                 validator.validate(shared, resolved, policy)
+
+    def test_mesa_aurora_ships_vulkan_device_select_layer(self):
+        text = (ROOT / 'packages/mesa-aurora/PKGBUILD').read_text()
+        self.assertIn('-Dvulkan-layers=device-select', text)
+        self.assertIn('_tools_options=("${_tools_options[@]/#-Dvulkan-layers=*/-Dvulkan-layers=}")', text)
+        self.assertIn('libVkLayer_MESA_device_select.so', text)
+        self.assertIn('VkLayer_MESA_device_select.json', text)
+        mesa_pkg = text.split('package_mesa-aurora() {', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('vulkan-mesa-implicit-layers=$epoch:$pkgver', mesa_pkg)
+        self.assertIn("'vulkan-mesa-implicit-layers'", mesa_pkg)
 
 
 if __name__ == '__main__':

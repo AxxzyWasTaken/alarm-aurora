@@ -1,47 +1,16 @@
 pkgname=libva-v4l2-request-avd
 pkgver=1.3.r11
-pkgrel=6
+pkgrel=9
 pkgdesc='VA-API driver for the AVD V4L2 Request decoder and AVE V4L2 M2M encoder'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/libva-v4l2_request'
 license=('GPL-3.0-or-later')
-_commit=4781759f430c2ee523b9395ce697743793bd78f9
+_commit=961df5dfeb9ebd7756106eb42edd12ebd584a5a2
 depends=('glibc' 'libdrm' 'libva')
 makedepends=('meson' 'ninja' 'pkgconf' 'linux-api-headers')
-source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/libva-v4l2_request/tar.gz/$_commit"
-        '0001-offline-test-portability.patch'
-        '0002-av1-chrome.patch'
-        '0003-av1-multitile.patch'
-        '0004-driver-offer-H.264-High-10-to-libavcodec-clients-by-default.patch'
-        '0005-surface-decode-10-bit-into-P010-surfaces-when-the-de.patch'
-        '0006-encode-add-VAEntrypointEncSlice-H.264-HEVC-V4L2-M2M-backend.patch'
-        '0007-tests-add-offline-Apple-AVE-V4L2-M2M-encode-unit-suite.patch')
-sha256sums=('37added830b02f184f6bf116fb36d03f962e71ccbf11384b8f361fb905945a12'
-            '8fbf69cf1d3d6275f4594f8b7212800be75cf7014116eb460017992b4b22b51e'
-            '08fbf2ec920d85a174fcd73f8d02ffdf33a3f6b68355ada8a8fba77af58af1d1'
-            '8f12906f6dd2f55cd736d812effa94b15f39fc7720939118bf47e0ca368fe239'
-            '5731f12ec248fd2dd6c4785495dac5f32a35e3b7f427f69d83cd3ca23d2c583c'
-            'f1971808802f7a11a6def271e9e8ff260a47cd093b0540ef514ad0786acd234c'
-            'c0d22dd95ddcd9435a4216dac0a6621adf4c4952953af5e2df8731dd0df9725e'
-            '846faf4e7f7f4638045540c3f1a1bb557ce0f3a55850982e92df079f10566da8')
-
-prepare() {
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0001-offline-test-portability.patch"
-  # Chrome AV1 on AVD: omacom/libva-v4l2_request#114, as nixos-aurora carries it, until it merges.
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0002-av1-chrome.patch"
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0003-av1-multitile.patch"
-  # H.264 High 10 for ffmpeg/mpv without LIBVA_V4L2_H264_HIGH10: FFmpeg's VA-API biases pic_init_qp by
-  # 6*(depth-8), which the kernel cannot undo, so the driver applies FFmpeg's convention when libavcodec is mapped.
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0004-driver-offer-H.264-High-10-to-libavcodec-clients-by-default.patch"
-  # 10-bit into P010 surfaces when the decoder writes P010 (Apple AVD): with the Apple scaler exposed as a converter,
-  # 10-bit configs only had NV12 surfaces and every HEVC Main10 / AV1 10-bit / VP9 p2 decode failed.
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0005-surface-decode-10-bit-into-P010-surfaces-when-the-de.patch"
-  # VAEntrypointEncSlice H.264/HEVC encode backend for stateful V4L2 M2M encoders (Apple AVE ave0/ave1)
-  # plus offline unit tests.
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0006-encode-add-VAEntrypointEncSlice-H.264-HEVC-V4L2-M2M-backend.patch"
-  patch -d "libva-v4l2_request-$_commit" -Np1 -i "$srcdir/0007-tests-add-offline-Apple-AVE-V4L2-M2M-encode-unit-suite.patch"
-}
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/libva-v4l2_request/tar.gz/$_commit")
+sha256sums=('dc3ac255e02cb3d618708550f787571559d558e212c4fa3855bae9f088c3195d')
 
 build() {
   arch-meson "libva-v4l2_request-$_commit" build \
@@ -61,7 +30,6 @@ check() {
 
 package() {
   meson install -C build --destdir "$pkgdir"
-  ln -s v4l2_request_drv_video.so "$pkgdir/usr/lib/dri/asahi_drv_video.so"
   # Aurora kernels name the AGX render node driver "aurora".
   ln -s v4l2_request_drv_video.so "$pkgdir/usr/lib/dri/aurora_drv_video.so"
   install -Dm644 "libva-v4l2_request-$_commit/COPYING" \

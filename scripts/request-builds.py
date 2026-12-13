@@ -203,7 +203,8 @@ def main():
     runs = sorted(runs, key=lambda run: (run['created_at'], run['id']), reverse=True)
 
     def jobs_for(run_id):
-        pages = lib.gh_api(f'repos/{args.repository}/actions/runs/{run_id}/jobs?per_page=100', paginate=True)
+        # Large job pages can return HTTP 502 for full package matrices.
+        pages = lib.gh_api(f'repos/{args.repository}/actions/runs/{run_id}/jobs?per_page=20', paginate=True)
         return [job for page in pages for job in page['jobs']]
 
     decision = decide(ROOT, args.repository, plan['missing'], runs, jobs_for)

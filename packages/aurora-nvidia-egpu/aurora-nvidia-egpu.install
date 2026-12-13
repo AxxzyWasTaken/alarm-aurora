@@ -1,0 +1,7 @@
+post_install() {
+  systemctl --preset-mode=enable-only preset aurora-nvidia-egpu.service >/dev/null 2>&1 || :
+}
+
+pre_remove() {
+  systemctl disable aurora-nvidia-egpu.service >/dev/null 2>&1 || :
+}

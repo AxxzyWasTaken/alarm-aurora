@@ -18,7 +18,7 @@ track the same merged content using each distribution's existing version scheme.
 | --- | --- | --- | --- | --- |
 | aurora-sep | 1-14 | 1-14 | 1.14 | Vendored integration from linux `7cc30f35ecea3e90ceedd44babbde128c1d487a6`, with the already merged Touch ID setup adaptations |
 | aurora-audio / asahi-audio | 4.1-7 | 4.1.aurora2-7 | 4.1-aurora7 | asahi-audio `d957fabbacbe7dd67b39f052b2ff21edea7ee038` |
-| speakerguardd-v2 (the only speaker stack since 2026-11-28; see below) | 1.0.0~alpha.2-0.71.20261207gitc147e6f6b276 | 1.0.0alpha.2-22 | 1.0.0-alpha.2 | speakerguardd main `c147e6f6b276911660291bc34ce33c988243da15` |
+| speakerguardd-v2 (the only speaker stack since 2026-11-28; see below) | 1.0.0~alpha.2-0.71.20261207gitc147e6f6b276 | 1.0.0alpha.2-25 | 1.0.0-alpha.2 | speakerguardd main `b9a33b4ca07fc2826ba737204ab1c40de4399ef9` (Fedora: `c147e6f6b276911660291bc34ce33c988243da15`) |
 | aurora-camera-denoise | 0.1.0-1 | 0.1.0-1 | 0.1.0 | camera-denoise `846646456ee17ba1fb60be169abcd0727bed36f4` |
 
 Arch retains `4.1.aurora2` so this remains an upgrade from `4.1.aurora2-4`.

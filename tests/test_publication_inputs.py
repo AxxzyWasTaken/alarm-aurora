@@ -82,6 +82,30 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.eligible({**self.metadata, 'head_sha': foreign})
 
+    def test_guest_builder_and_archive_check_only_invalidate_the_guest(self):
+        guest = self.root / 'packages/mesa-aurora-fex-guest/PKGBUILD'
+        guest.parent.mkdir()
+        guest.write_text('pkgver=1\n')
+        for path in module.GUEST_INPUTS:
+            (self.root / path).write_text('unchanged\n')
+        self.commit()
+        self.metadata['head_sha'] = self.git('rev-parse', 'HEAD')
+        others = {'alarm-linux-aurora', 'alarm-firstboot', 'alarm-mesa'}
+        self.assertEqual(self.eligible(), others | {'alarm-mesa-aurora-fex-guest'})
+        for path in module.GUEST_INPUTS:
+            with self.subTest(path=path):
+                helper = self.root / path
+                helper.write_text('changed\n')
+                self.commit()
+                self.assertEqual(self.eligible(), others)
+                helper.unlink()
+                self.commit()
+                self.assertEqual(self.eligible(), others)
+                self.assertEqual(self.eligible({**self.metadata, 'head_sha': self.git('rev-parse', 'HEAD')}), others)
+                helper.write_text('unchanged\n')
+                self.commit()
+                self.assertEqual(self.eligible(), others | {'alarm-mesa-aurora-fex-guest'})
+
     def test_alias_recipes_cannot_reuse_an_artifact_after_its_source_pin_moves(self):
         for name in ('alsa-utils-aurora', 'aurora-flatpak-gl'):
             recipe = self.root / 'packages' / name / 'PKGBUILD'

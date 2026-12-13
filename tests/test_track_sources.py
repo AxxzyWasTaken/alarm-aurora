@@ -45,6 +45,12 @@ class AlarmRecipeTests(unittest.TestCase):
                 return line.split('=', 1)[1]
         raise AssertionError(field)
 
+    def mesa_release(self):
+        """The recipe's own Mesa release (27.0.0-devel), so these tests keep
+        passing when upstream moves to a new major version."""
+        upstream = self.field('mesa-aurora', 'pkgver').rsplit('.', 2)[0].replace('_', '-')
+        return {'upstream_version': upstream, 'version': upstream.split('-', 1)[0]}
+
     def test_aura_moves_commit_qualification_record_and_its_checksum(self):
         item = self.item('aura')
         release = re.sub(r'\.r\d{8}$', '', self.field('aura', 'pkgver'))
@@ -124,12 +130,14 @@ class AlarmRecipeTests(unittest.TestCase):
         self.assertEqual(int(self.field('aura', 'pkgrel')), before + 1)
 
     def test_mesa_version_encodes_upstream_release_date_and_commit(self):
-        item = self.item('mesa-aurora', upstream_version='26.3.0-devel', version='26.3.0')
+        release = self.mesa_release()
+        item = self.item('mesa-aurora', **release)
         module.update_recipe(self.root, item, TODAY)
-        self.assertEqual(self.field('mesa-aurora', 'pkgver'), '26.3.0_devel.209910230220.' + NEW[:11])
+        pkgver = release['upstream_version'].replace('-', '_') + '.209910230220.' + NEW[:11]
+        self.assertEqual(self.field('mesa-aurora', 'pkgver'), pkgver)
         self.assertEqual(self.field('mesa-aurora', 'pkgrel'), '1')
         self.assertEqual(self.field('mesa-aurora', '_commit'), NEW)
-        self.assertTrue(item['package_version'].startswith('1:26.3.0_devel.209910230220.'))
+        self.assertTrue(item['package_version'].startswith('1:' + pkgver))
         for name in ('mesa-aurora-fex-guest', 'aurora-flatpak-gl'):
             self.assertEqual(self.field(name, '_commit'), NEW)
             self.assertEqual(self.field(name, '_sha256'), 'd' * 64)
@@ -141,20 +149,20 @@ class AlarmRecipeTests(unittest.TestCase):
             'packages': 'aurora-flatpak-gl mesa-aurora mesa-aurora-fex-guest'}})
 
     def test_a_later_same_day_mesa_update_still_upgrades(self):
-        first = self.item('mesa-aurora', upstream_version='26.3.0-devel', version='26.3.0', new='f' * 40,
+        first = self.item('mesa-aurora', **self.mesa_release(), new='f' * 40,
                           new_date='2099-10-23T01:00:00Z')
         module.update_recipe(self.root, first, TODAY)
-        second = self.item('mesa-aurora', upstream_version='26.3.0-devel', version='26.3.0', new='a' * 40,
+        second = self.item('mesa-aurora', **self.mesa_release(), new='a' * 40,
                            new_date='2099-10-23T03:00:00Z')
         second['old'] = 'f' * 40
         module.update_recipe(self.root, second, TODAY)
         self.assertEqual(module.lib.alpm_vercmp(second['package_version'], first['package_version']), 1)
 
     def test_an_update_that_would_not_upgrade_is_refused(self):
-        first = self.item('mesa-aurora', upstream_version='26.3.0-devel', version='26.3.0',
+        first = self.item('mesa-aurora', **self.mesa_release(),
                           new_date='2099-10-23T03:00:00Z')
         module.update_recipe(self.root, first, TODAY)
-        older = self.item('mesa-aurora', upstream_version='26.3.0-devel', version='26.3.0', new='d' * 40,
+        older = self.item('mesa-aurora', **self.mesa_release(), new='d' * 40,
                           new_date='2099-10-23T01:00:00Z')
         older['old'] = NEW
         with self.assertRaisesRegex(ValueError, 'would not upgrade'):

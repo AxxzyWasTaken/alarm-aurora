@@ -214,6 +214,21 @@ class FexRootfsTests(unittest.TestCase):
             'usr/lib/libvulkan_asahi.so': ELF64, 'usr/lib32/libvulkan_asahi.so': ELF32})
         self.assert_selected(cfg, rootfs)
 
+    def test_new_vulkan_driver_name_is_usable(self):
+        # Mesa renames libvulkan_asahi.so to libvulkan_aurora.so.
+        for lib, lib32 in (('lib64', 'lib'), ('lib', 'lib32')):
+            with self.subTest(lib=lib):
+                _, _, cfg, _, rootfs, _ = self.run_select(mounts=[('provider', 'ovl1', 0)], files={
+                    '.aurora-mesa-commit': b'', f'usr/{lib}/ld-linux-x86-64.so.2': ELF64,
+                    f'usr/{lib}/libvulkan_aurora.so': ELF64, f'usr/{lib32}/libvulkan_aurora.so': ELF32})
+                self.assert_selected(cfg, rootfs)
+
+    def test_new_vulkan_driver_name_for_the_host_is_not_used(self):
+        tree = {k: v for k, v in FEDORA_TREE.items() if 'libvulkan' not in k}
+        tree['usr/lib64/libvulkan_aurora.so'] = AARCH64
+        _, _, cfg, _, _, _ = self.run_select(mounts=[('provider', 'ovl1', 0)], files=tree)
+        self.assertIsNone(cfg)
+
     def test_fedora_layer_over_an_arch_guest_is_not_used(self):
         # i686 Mesa in Arch's x86-64 usr/lib; x86-64 Mesa in a usr/lib64 the
         # guest's loader never searches (alarm-aurora#335).

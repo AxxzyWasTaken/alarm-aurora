@@ -1,27 +1,30 @@
 pkgname=alsa-ucm-conf-aurora
 pkgver=10.aurora2
-pkgrel=11
+pkgrel=13
 pkgdesc='Aurora Apple Silicon ALSA profiles including J700'
 arch=('any')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/alsa-ucm-conf-asahi'
 license=('BSD-3-Clause')
-_commit=efcf20d5e72af5d7f65b422483c5aef251f0b975
-makedepends=('git' 'patch')
+_commit=aab219ccc3cb2ec15f525b7ee2a9d71b79c0f5ed
+makedepends=('git')
 depends=('alsa-ucm-conf')
 provides=("alsa-ucm-conf-asahi=$pkgver" "alsa-ucm-conf-asahi-aurora=$pkgver")
 conflicts=('alsa-ucm-conf-asahi' 'alsa-ucm-conf-asahi-aurora')
 replaces=('alsa-ucm-conf-asahi-aurora')
-source=("ucm::git+$url.git#commit=$_commit"
-        0001-macaudio-cs42l84-HiFi-jack-park-the-speaker-mux-on-Secondary.patch)
-sha256sums=('SKIP'
-            '0d8077a7774105c9a29d9bc4377d1fc2f04ad41f41871040f5f23864861742a2')
-prepare() {
-  patch -d ucm -Np1 < 0001-macaudio-cs42l84-HiFi-jack-park-the-speaker-mux-on-Secondary.patch
-}
+source=("ucm::git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
 check() {
   grep -qF "cset \"name='Speaker Playback Mux' 'Secondary'\"" \
     ucm/ucm2/conf.d/macaudio/cs42l84/HiFi-jack.conf
+  grep -qF 'Comment "External Headphones"' \
+    ucm/ucm2/conf.d/macaudio/cs42l83/Headphones.conf
+  grep -qF 'Comment "External Headphones"' \
+    ucm/ucm2/conf.d/macaudio/cs42l84/Headphones.conf
+  grep -qF 'Comment "External Headphones"' \
+    ucm/ucm2/conf.d/macaudio/cs42l84/HiFi-jack.conf
+  test -s ucm/ucm2/conf.d/aop_audio/aop_audio.conf
+  test -s ucm/ucm2/conf.d/aop_audio/mic/HiFi.conf
 }
 package() {
   install -d "$pkgdir/usr/share/alsa"

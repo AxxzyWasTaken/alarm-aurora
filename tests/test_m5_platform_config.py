@@ -1,11 +1,14 @@
 import configparser
+import re
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'packages/aurora-m5-platform-config'
+UNIT = PKG / 'aurora-m5-sleep-policy.service'
 
 
 def ini(path):
@@ -15,48 +18,82 @@ def ini(path):
     return parser
 
 
+def exec_start():
+    lines = [l for l in UNIT.read_text().splitlines() if l.startswith('ExecStart=')]
+    assert len(lines) == 1, lines
+    return lines[0][len('ExecStart='):]
+
+
 class M5PlatformConfigTests(unittest.TestCase):
-    def test_policy_unit_runs_on_the_j714s_only_before_logind(self):
-        unit = ini(PKG / 'aurora-m5-sleep-policy.service')
-        self.assertEqual(unit['Unit']['ConditionFirmware'], 'device-tree-compatible(apple,j714s)')
+    def test_policy_unit_runs_on_every_mac_before_logind(self):
+        unit = ini(UNIT)
+        self.assertNotIn('ConditionFirmware', unit['Unit'])
         self.assertEqual(unit['Service']['Type'], 'oneshot')
+        self.assertEqual(unit['Service']['RemainAfterExit'], 'yes')
         self.assertIn('systemd-logind.service', unit['Unit']['Before'].split())
         self.assertNotIn('Install', unit)
-        lines = (PKG / 'aurora-m5-sleep-policy.service').read_text().splitlines()
-        self.assertEqual([l.split()[-1] for l in lines if l.startswith('ExecStart=')], [
-            '/run/systemd/sleep.conf.d/90-aurora-m5-deep.conf',
-            '/run/systemd/logind.conf.d/90-aurora-m5-lid.conf'])
         pkgbuild = (PKG / 'PKGBUILD').read_text()
         self.assertIn('ln -s ../aurora-m5-sleep-policy.service '
                       '"$pkgdir/usr/lib/systemd/system/sysinit.target.wants/aurora-m5-sleep-policy.service"', pkgbuild)
-        self.assertIn("backup=('etc/aurora-m5-sleep.conf')", pkgbuild)
 
-    def test_deep_sleep_only_and_the_lid_suspends(self):
-        self.assertEqual(dict(ini(PKG / '90-aurora-m5-deep.conf')['Sleep']),
-                         {'AllowSuspend': 'yes', 'SuspendState': 'mem', 'MemorySleepMode': 'deep'})
-        lid = ini(PKG / '90-aurora-m5-lid.conf')['Login']
+    def test_the_lid_suspends_and_the_sleep_mode_is_left_to_the_kernel(self):
+        lid = ini(PKG / '01-aurora-m5-lid.conf')['Login']
         self.assertEqual(dict(lid), {'HandleLidSwitch': 'suspend', 'HandleLidSwitchExternalPower': 'suspend',
                                      'HandleLidSwitchDocked': 'suspend'})
+        for gone in ('50-aurora-m5-rtc-safety', '90-aurora-m5-deep.conf', 'aurora-m5-sleep.conf'):
+            self.assertFalse((PKG / gone).exists(), gone)
+        self.assertNotIn('backup=', (PKG / 'PKGBUILD').read_text())
 
-    def test_rtc_hook_checks_the_board_first(self):
-        hook = (PKG / '50-aurora-m5-rtc-safety').read_text().splitlines()
-        first = next(line for line in hook if line and not line.startswith('#'))
-        self.assertEqual(first, "tr '\\0' '\\n' < /proc/device-tree/compatible 2>/dev/null"
-                                " | grep -qx 'apple,j714s' || exit 0")
-        compatible = Path('/proc/device-tree/compatible')
-        if compatible.is_file() and b'apple,j714s' in compatible.read_bytes().split(b'\0'):
-            self.skipTest('would arm the RTC alarm of this J714s')
-        with tempfile.TemporaryDirectory() as tmp:
-            result = subprocess.run(['sh', str(PKG / '50-aurora-m5-rtc-safety'), 'pre'], cwd=tmp,
-                                    capture_output=True, text=True, timeout=30)
-        self.assertEqual((result.returncode, result.stdout), (0, ''))
-        if compatible.exists():
-            self.assertEqual(result.stderr, '')
-        else:
-            # A host with no device tree (the CI runners): the shell opens the file before the
-            # 2>/dev/null applies and prints that one error. Every Mac has the file.
-            self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
-            self.assertIn('/proc/device-tree/compatible', result.stderr)
+    def test_policy_only_when_the_kernel_selected_deep(self):
+        argv = shlex.split(exec_start())
+        self.assertEqual(argv[:2], ['/usr/bin/sh', '-ec'])
+        for mem_sleep, installed in (('s2idle [deep]\n', True), ('[s2idle] deep\n', False),
+                                     ('[s2idle]\n', False), (None, False)):
+            with self.subTest(mem_sleep=mem_sleep), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                share = tmp / 'share'
+                share.mkdir()
+                (share / '01-aurora-m5-lid.conf').write_text((PKG / '01-aurora-m5-lid.conf').read_text())
+                if mem_sleep is not None:
+                    (tmp / 'mem_sleep').write_text(mem_sleep)
+                # A policy left by 1-2 under its old, later-sorting name must go.
+                legacy = tmp / 'run/logind.conf.d/90-aurora-m5-lid.conf'
+                legacy.parent.mkdir(parents=True)
+                legacy.write_text('[Login]\nHandleLidSwitch=suspend\n')
+                script = (argv[2].replace('/sys/power/mem_sleep', str(tmp / 'mem_sleep'))
+                          .replace('/usr/share/aurora-m5-platform-config', str(share))
+                          .replace('/run/systemd', str(tmp / 'run')))
+                result = subprocess.run(['sh', '-ec', script], capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                dropin = tmp / 'run/logind.conf.d/01-aurora-m5-lid.conf'
+                self.assertEqual(dropin.exists(), installed)
+                self.assertFalse(legacy.exists())
+
+    def test_any_other_lid_setting_wins(self):
+        # logind merges drop-ins in file-name order across /etc, /run and /usr/lib and the
+        # last setting wins, so the policy must sort before every other drop-in: a lid
+        # choice from the administrator or another package then overrides it.
+        name = '01-aurora-m5-lid.conf'
+        self.assertIn('/run/systemd/logind.conf.d/' + name, exec_start())
+        shipped = {m for f in ROOT.glob('packages/*/PKGBUILD')
+                   for m in re.findall(r'logind\.conf\.d/([A-Za-z0-9._-]+\.conf)', f.read_text())}
+        shipped.discard(name)
+        self.assertTrue(shipped)
+        for other in sorted(shipped) + ['10-ignore-power-button.conf', '30-lid-external-power.conf']:
+            with self.subTest(other=other):
+                self.assertLess(name, other)
+
+    def test_an_upgrade_reruns_the_unit(self):
+        install = (PKG / 'aurora-m5-platform-config.install').read_text()
+        self.assertIn('post_upgrade()', install)
+        self.assertIn('systemctl restart aurora-m5-sleep-policy.service', install)
+        # The scriptlet runs before systemd reloads units, so it removes the
+        # earlier release's policy itself.
+        upgrade = install[install.index('post_upgrade()'):]
+        self.assertIn('rm -f /run/systemd/logind.conf.d/90-aurora-m5-lid.conf', upgrade)
+        # The restart must run this release's unit, not the one systemd still has loaded.
+        self.assertLess(upgrade.index('systemctl daemon-reload'),
+                        upgrade.index('systemctl restart aurora-m5-sleep-policy.service'))
 
     def test_aurora_boot_pulls_it_in(self):
         self.assertIn("'aurora-m5-platform-config'", (ROOT / 'packages/aurora-boot/PKGBUILD').read_text())

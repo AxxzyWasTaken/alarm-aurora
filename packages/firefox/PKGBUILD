@@ -17,7 +17,7 @@ highmem=1
 
 pkgname=firefox
 pkgver=161.0.1
-pkgrel=1.3
+pkgrel=1.4
 pkgdesc="Fast, Private & Safe Web Browser"
 url="https://www.firefox.com/"
 arch=(aarch64)
@@ -102,6 +102,9 @@ source=(
 
   # Aurora: Wayland SHM video textures are Texture2D (Mozilla bug 2084900 backport)
   wayland-shm-texture2d.patch
+
+  # Aurora: V4L2 M2M hardware H.264/HEVC encoding in RDD
+  v4l2m2m-hw-encode.patch
 )
 sha256sums=('6b87d451c34a5d9887ba8943fd422b41178c0ec8e7fe5e06e96a9d7689947967'
             'cb00ea359d6daf37900102307be4f515f1b7ef9c98825c64cc55bb562449d0d8'
@@ -110,7 +113,8 @@ sha256sums=('6b87d451c34a5d9887ba8943fd422b41178c0ec8e7fe5e06e96a9d7689947967'
             'a5e7f4f7636bddf797d607e561e4e1fa5427ed9810e2b226009d299d739b5081'
             'ee646bf43d6ff636e2420da42f177517acea0169eab2908ce3994d7a6589d71d'
             '8bf37b918f9544c523ed473ffd9626f6f3654b179e537a0846b372833478de8b'
-            '720fe4bfda9395333c03371aca50643eeade74d8e26efe419c46745c0d3e44f0')
+            '720fe4bfda9395333c03371aca50643eeade74d8e26efe419c46745c0d3e44f0'
+            'ade9030237442b240c71ed6090a33071335ec6af0d88e8a495fff629894142ba')
 b2sums=('9fb340251cd2ababc2174c621aff16db113b9f247f072d895f6fe6aa3423c7d38fed222c6076f1cbb0b5962ba3318573194dd4c59ad8b20439d6eb948fdffff2'
         'f2a9cfb758692584dd8057ab30d0ed9d22f5356d0021e1c8111a061866ee66d6b2d891351e11064f904fe8c90032e78f9def61ed54ae4208c8be4de6b4226277'
         '63c62c85ee70e22b02e9ea34e69f04f50403b7634b99fb0e996a83c963916dc4224041a0b265e54f6c224bd1777ddfdeb255037e3e30fec288695f3050278b05'
@@ -118,7 +122,8 @@ b2sums=('9fb340251cd2ababc2174c621aff16db113b9f247f072d895f6fe6aa3423c7d38fed222
         '0328c5b03023ba3b8263aac601c92d817db98e89f81b3984e9fd90cfffcdf12611d2595acaa7232298971e6240135e8eabe0fe09da7562d1b7f5c7d3c222ff38'
         'ac895999865fcdfcfaabc0292aa40bf711c374e1883121659cc2a080738224ce8130807c7f084ea0e7e151b46a70d36a0824af434e4aa4304c0b050ba9c7572d'
         '4212d87c848a1563b0981088499b9fff1776a81f3a3cf66d2ff61887704abd4d5290a25bf499b12b7caaa7c71c65d3019174b9318781d7c787795e80b3ea8ca7'
-        'd6cfc173aa277f507870a7020dfbe754141495e56d9abbb5970ac5521a160cba99b4d54c3f9ef20cfb2ab45e25cff13ab825c909d248a3bd21520d0a7ac20434')
+        'd6cfc173aa277f507870a7020dfbe754141495e56d9abbb5970ac5521a160cba99b4d54c3f9ef20cfb2ab45e25cff13ab825c909d248a3bd21520d0a7ac20434'
+        '303dbee791dafaac5732da5ab55fd7d8ce1514502aefa298630333fc97dd5f5649d2b1322d317409ee1f1a14da53ead4ea83a7e4d8081dd384de557c6f6512b2')
 
 # Google API keys (see https://www.chromium.org/developers/how-tos/api-keys)
 # Note: These are for Arch Linux use ONLY. For your own distribution, please
@@ -252,6 +257,9 @@ pref("extensions.autoDisableScopes", 11);
 
 // Enable GNOME Shell search provider
 pref("browser.gnome-search-provider.enabled", true);
+
+// Aurora: enable remote hardware video encoder for V4L2 M2M
+pref("media.use-remote-encoder.video.platform", true);
 END
 
   install -Dvm644 /dev/stdin "$appdir/distribution/distribution.ini" <<END

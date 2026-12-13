@@ -1,5 +1,5 @@
 name: Stage 2 updater
-# The trial-then-commit Stage 2 updater (asahi-scripts' update-m1n1) and the
+# The trial-then-commit Stage 2 updater (update-aura) and the
 # DT ABI generation guard. Kept out of packages.yml, whose every change
 # retires all earlier builds from publication.
 on:
@@ -7,7 +7,7 @@ on:
     branches: [main, 'ci/**']
     paths:
       - .github/workflows/stage2.yml
-      - packages/asahi-scripts/**
+      - packages/update-aura/**
       - packages/linux-aurora/PKGBUILD
       - packages/linux-aurora/dtb-abi
       - packages/aura/PKGBUILD
@@ -19,7 +19,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/stage2.yml
-      - packages/asahi-scripts/**
+      - packages/update-aura/**
       - packages/linux-aurora/PKGBUILD
       - packages/linux-aurora/dtb-abi
       - packages/aura/PKGBUILD
@@ -34,6 +34,12 @@ permissions:
 defaults:
   run:
     shell: bash
+# One run per pull request: a new push cancels the superseded PR run.
+# Every other event (push, dispatch, schedule) gets its own group and is never cancelled.
+concurrency:
+  group: stage2-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -53,9 +59,9 @@ jobs:
           fi
           sudo apt-get update -o APT::Update::Error-Mode=any
           sudo apt-get install -y device-tree-compiler shellcheck
-          shellcheck packages/asahi-scripts/update-m1n1 packages/asahi-scripts/aurora-stage2-commit \
+          shellcheck packages/update-aura/update-aura packages/update-aura/aurora-stage2-commit \
             scripts/test-stage2-transactions
-          shellcheck -s sh packages/asahi-scripts/asahi-scripts.install
+          shellcheck -s sh packages/update-aura/update-aura.install
           python3 -m unittest -v tests.test_bootchain tests.test_update_m1n1 2>&1 | tee unittest.log
           # dtc is installed here, so nothing may be skipped for lack of it.
           if grep -F 'requires dtc' unittest.log; then exit 1; fi
@@ -66,13 +72,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Build asahi-scripts and run pacman transactions in the signed ALARM root
+      - name: Build update-aura and run pacman transactions in the signed ALARM root
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/src" -w /src \
             registry.fedoraproject.org/fedora:44 bash -euo pipefail -c '
               dnf install -y python3 gnupg2 tar gzip util-linux coreutils
-              bash scripts/ci-build-package asahi-scripts
+              bash scripts/ci-build-package update-aura
               chroot out/container /bin/bash /src/scripts/test-stage2-transactions /tmp/package-build
             ' 2>&1 | tee stage2.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

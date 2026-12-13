@@ -67,8 +67,11 @@ class RequestBuildsTests(unittest.TestCase):
         dispatched = []
 
         def api(route, paginate=False):
-            if route.endswith('/jobs?per_page=100'):
-                return [{'jobs': self.jobs[int(route.split('/')[-2])]}]
+            if '/jobs?' in route:
+                self.assertTrue(route.endswith('/jobs?per_page=20'))
+                self.assertTrue(paginate)
+                jobs = self.jobs[int(route.split('/')[-2])]
+                return [{'jobs': jobs[:1]}, {'jobs': jobs[1:]}]
             return {'workflow_runs': list(self.runs)}
 
         self.reruns = []

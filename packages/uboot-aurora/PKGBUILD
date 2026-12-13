@@ -1,12 +1,12 @@
 pkgname=uboot-aurora
 pkgver=2026.07.aurora15
-pkgrel=1
+pkgrel=3
 pkgdesc='Aurora common Apple Silicon U-Boot with Neo MTP handoff'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/u-boot'
 license=('GPL-2.0-or-later')
-_commit=0eb95ea82e8abf98a58edfde0d1c6ca77e8e27da
+_commit=44d2a3e6247283cefdc2c94c337f2f69f5f8ccc3
 provides=("uboot-asahi=$pkgver")
 conflicts=('uboot-asahi' 'uboot-asahi-j700')
 replaces=('uboot-asahi-j700')
@@ -28,9 +28,11 @@ build() {
 package() {
   # A new U-Boot reaches Stage 2 through the updater's aura-try trial.
   depends=('aurora-stage2-trial')
-  install -Dm644 u-boot/build-aurora/u-boot-nodtb.bin "$pkgdir/usr/lib/asahi-boot/u-boot-nodtb.bin"
-  install -d "$pkgdir/usr/lib/asahi-boot-j700"
-  ln -s ../asahi-boot/u-boot-nodtb.bin "$pkgdir/usr/lib/asahi-boot-j700/u-boot-nodtb.bin"
+  install -Dm644 u-boot/build-aurora/u-boot-nodtb.bin "$pkgdir/usr/lib/aurora-boot/u-boot-nodtb.bin"
+  # LEGACY-ASAHI(2027-02-28): keep legacy payload paths while updaters migrate.
+  install -d "$pkgdir/usr/lib/asahi-boot" "$pkgdir/usr/lib/asahi-boot-j700"
+  ln -s ../aurora-boot/u-boot-nodtb.bin "$pkgdir/usr/lib/asahi-boot/u-boot-nodtb.bin"
+  ln -s ../aurora-boot/u-boot-nodtb.bin "$pkgdir/usr/lib/asahi-boot-j700/u-boot-nodtb.bin"
   install -Dm644 u-boot/Licenses/gpl-2.0.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   # DTBs come from linux-aurora; generated u-boot.dtb is the default J274 tree.
 }

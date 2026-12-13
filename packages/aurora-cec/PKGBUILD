@@ -1,0 +1,28 @@
+pkgname=aurora-cec
+pkgver=0.1.13
+pkgrel=2
+pkgdesc='HDMI-CEC TV power, input switch, and volume control for the built-in HDMI port'
+arch=('any')
+license=('MIT')
+url='https://github.com/aurora-silicon/aurora-platform'
+depends=('bash' 'coreutils' 'gawk' 'grep' 'systemd' 'v4l-utils')
+makedepends=('make')
+checkdepends=('python')
+install=aurora-cec.install
+_commit=f7123d2206302dcad092262823fc374973e72c84
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
+sha256sums=('7d2af8a58578a7c6a85f36687729645d61079238788aa0264df16a646e3954f6')
+
+
+check() {
+  cd "aurora-platform-$_commit"
+  python3 -m unittest tests.test_cec
+}
+
+package() {
+  make -C "aurora-platform-$_commit" install-cec DESTDIR="$pkgdir" PREFIX=/usr
+  install -Dm644 "aurora-platform-$_commit/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/system-preset/90-aurora-cec.preset" <<'EOF'
+enable aurora-cec-sleep.service
+EOF
+}

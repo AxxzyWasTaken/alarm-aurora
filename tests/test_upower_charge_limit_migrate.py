@@ -265,11 +265,11 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest(), blob)
 
     def test_asahi_scripts_does_not_install_the_old_helper(self):
-        recipe = (ROOT / 'packages/asahi-scripts/PKGBUILD').read_text()
+        recipe = (ROOT / 'packages/update-aura/PKGBUILD').read_text()
         package = recipe.split('package() {', 1)[1].split('\n}', 1)[0]
         install = package.index('make PREFIX=/usr DESTDIR=${pkgdir} install-arch\n')
         self.assertGreater(package.index('make PREFIX=/usr DESTDIR=${pkgdir} uninstall-macsmc-battery\n'), install)
         self.assertNotIn('macsmc-battery-systemd-units', recipe)
-        script = (ROOT / 'packages/asahi-scripts/asahi-scripts.install').read_text()
+        script = (ROOT / 'packages/update-aura/update-aura.install').read_text()
         self.assertIn('vercmp "$2" 20261023-10', script)
         self.assertIn('systemctl stop macsmc-battery-charge-control-end-threshold.path', script)

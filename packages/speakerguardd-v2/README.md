@@ -52,6 +52,7 @@ Overrides, all optional, go in `/etc/speakerguardd/provision.conf`:
 |---|---|
 | `speakerguardd-v2/` under `/usr/libexec` (Fedora), `/usr/lib` (Arch) or `libexec` (Nix) | The supervisor, `speakerguardd-provision`, `speakerguardd-gate`, `speakerguardd-selfcheck`, `speakerguardd-session` |
 | `speakerguardd-v2{,-provision,-selfcheck,-seat}.service`, `speakerguardd-v2-seat.path` | The upstream units, renamed and enabled, each one gated |
+| `speakerguardd-v2-mic.service` | The built-in microphone step, enabled and ungated: it runs after provisioning, touches no speaker state, and also runs on a Mac whose speakers the gate still holds |
 | `speakerguardd-v2-session.service`, `speakerguardd-v2-graph.service` (user units) | The session helper, and the seat user's graph links |
 | `sgv2.lv2` in the distribution's LV2 directory | The protection unit for the PipeWire filter-chain |
 | `aurora-speaker-tuning` | Reader, validator and compiler for the Mac's own tuning bundle |

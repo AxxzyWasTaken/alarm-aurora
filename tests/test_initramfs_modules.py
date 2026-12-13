@@ -20,7 +20,7 @@ class InitramfsModuleTests(unittest.TestCase):
         hooks = sourced('HOOKS')
         self.assertEqual(hooks.index('aurora-usb4'), hooks.index('asahi') + 1)
         hook = [line.strip() for line in (BOOT/'aurora-usb4.install').read_text().splitlines()]
-        self.assertIn('add_module thunderbolt_apple?', hook)
+        self.assertIn("add_module 'thunderbolt_apple?'", hook)
         self.assertIn('install -Dm644 aurora-usb4.install "$pkgdir/usr/lib/initcpio/install/aurora-usb4"',
                       (BOOT/'PKGBUILD').read_text())
         config = (ROOT/'packages/linux-aurora/config').read_text().splitlines()
@@ -44,7 +44,7 @@ class InitramfsModuleTests(unittest.TestCase):
         self.assertLess(hooks.index('aurora-display'), hooks.index('sd-encrypt'))
         hook = [line.strip() for line in (BOOT/'aurora-display.install').read_text().splitlines()]
         for module in ('apple-pmp?', 'mux-apple-display-crossbar?', 'appledrm?'):
-            self.assertIn(f'add_module {module}', hook)
+            self.assertIn(f"add_module '{module}'", hook)
         self.assertIn('install -Dm644 aurora-display.install "$pkgdir/usr/lib/initcpio/install/aurora-display"',
                       (BOOT/'PKGBUILD').read_text())
         self.assertIn('Target = usr/lib/initcpio/install/aurora-display',
@@ -95,13 +95,38 @@ class InitramfsModuleTests(unittest.TestCase):
         # (atc-t6050-dp) supply the external DCPs during early KMS coldplug.
         hook = [line.strip() for line in (BOOT/'aurora-early-kms.install').read_text().splitlines()]
         for module in ('i2c-pasemi-platform?', 'sn201202x?', 'atc-t6050-dp?'):
-            self.assertIn(f'add_module {module}', hook)
+            self.assertIn(f"add_module '{module}'", hook)
         config = (ROOT/'packages/linux-aurora/config').read_text().splitlines()
         for option in ('CONFIG_TYPEC_SN201202X=m', 'CONFIG_PHY_APPLE_T6050_DP=m'):
             self.assertIn(option, config)
         coldplug = (BOOT/'aurora-early-kms').read_text()
-        for pat in ('*Capple,*-dp-phy*', '*Capple,*-combo-phy*', '*Capple,*-dptx-phy*', '*Capple,*-display-crossbar*'):
+        for pat in ('*Capple,*-dp-phy', '*Capple,*-combo-phy', '*Capple,*-dptx-phy', '*Capple,*-display-crossbar'):
             self.assertIn(pat, coldplug)
+
+    def test_optional_module_globs_survive_nullglob(self):
+        # Arch's systemd and sd-vconsole mkinitcpio hooks enable shopt -s nullglob
+        # in the shared build-hook shell. Unquoted add_module foo? expands to zero
+        # arguments and drops the module with "module not found: ''".
+        driver = (
+            'shopt -s extglob nullglob\n'
+            'add_module() { printf "MOD:%s:%s\\n" "$#" "${1-}"; }\n'
+            'add_binary() { :; }; add_file() { :; }; add_symlink() { :; }\n'
+            'source "$1"; build\n'
+        )
+        for name, expected_count in (
+            ('aurora-usb4.install', 3),
+            ('aurora-display.install', 3),
+            ('aurora-early-kms.install', 12),
+        ):
+            out = subprocess.run(
+                ['bash', '-c', driver, 'test', str(BOOT/name)],
+                check=True, text=True, capture_output=True, cwd='/',
+            ).stdout.splitlines()
+            self.assertEqual(len(out), expected_count, f'{name}: {out}')
+            for line in out:
+                _, argc, mod = line.split(':', 2)
+                self.assertEqual(argc, '1', f'{name}: nullglob dropped argument in {line}')
+                self.assertTrue(mod.endswith('?') and len(mod) > 1, f'{name}: bad module {mod!r}')
 
 
 if __name__ == '__main__':
