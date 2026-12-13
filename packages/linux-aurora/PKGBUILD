@@ -63,7 +63,7 @@ source=(validate-config.py "linux-${_commit}.tar.gz::https://codeload.github.com
         rust-toolchain.toml bindgen-kernel.py config 50-aurora-user4k.cfg aurora-userpages.hook
         dtb-abi)
 sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
-            '537642916dcf1cbc7fabbc3d168c06455faa62844f9386e39152321ba913091e'
+            '2a6d81081aca586dc141e759808a948442f48863ba3f2d1cc569a2809f606e4d'
             'a0a3b04e699d24a2852bd29aea876b51a92a1b4600c6ce05859979ffc66198ce'
             '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
             'd8b8ff4586d0c2c48aabe2880eb5152df746ebb08e8115fb693c47aad82a0971'
