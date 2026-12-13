@@ -9,8 +9,8 @@
 # its crossbar soft dependency; both are named so that neither depends on
 # that resolution. udev loads them during the initramfs coldplug.
 build() {
-  add_module apple-pmp?
-  add_module mux-apple-display-crossbar?
-  add_module appledrm?
+  add_module 'apple-pmp?'
+  add_module 'mux-apple-display-crossbar?'
+  add_module 'appledrm?'
 }
 help() { echo 'Add the Apple display chain and its PMP to the initramfs.'; }
