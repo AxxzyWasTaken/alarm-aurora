@@ -90,6 +90,16 @@ jobs:
           print('touchid='+json.dumps(bool(touchid.intersection(names))))
           PY
       - run: |
+          # The Limine UKI tests exercise aurora-limine-update's hex parsing.
+          if ! awk 'BEGIN { exit (strtonum("0x1000") != 4096) }' 2>/dev/null; then
+            if ! command -v gawk >/dev/null; then
+              sudo apt-get update -o APT::Update::Error-Mode=any
+              sudo apt-get install -y --no-install-recommends gawk
+            fi
+            awk_bin=$(mktemp -d)
+            ln -s "$(command -v gawk)" "$awk_bin/awk"
+            export PATH="$awk_bin:$PATH"
+          fi
           python3 -m unittest discover -s tests -p 'test_*.py'
           for file in packages/*/PKGBUILD scripts/*; do
             [[ $file == *.py ]] || bash -n "$file"
