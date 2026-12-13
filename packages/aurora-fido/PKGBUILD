@@ -1,12 +1,12 @@
 pkgname=aurora-fido
 pkgver=0.2.0
-pkgrel=4
+pkgrel=5
 pkgdesc='Touch ID as a FIDO2/U2F security key for WebAuthn, SSH, pam_u2f (opt in: sudo aurora-fido enable)'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aurora-sep-userspace'
 license=('MIT')
-_commit=068b56677595bd5db90769c633f3cb21d91da27d
+_commit=9f762250c4edd43a7193955bfad346a1268cf93a
 makedepends=('gcc' 'make' 'pkgconf' 'json-c')
 checkdepends=('python' 'python-cryptography')
 optdepends=('libnotify: the "Touch ID to sign in to <site>" notification'
@@ -15,7 +15,7 @@ optdepends=('libnotify: the "Touch ID to sign in to <site>" notification'
             'python-jeepney: D-Bus front-end of the per-user passkey agent (vault = user)')
 backup=('etc/aurora-fido/aurora-fido.conf')
 source=("aurora-sep-userspace-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-sep-userspace/tar.gz/$_commit")
-sha256sums=('f34a2d044543a11edf2ed2e27a5255871051f52c68b8f2d0e1642267fcb3208d')
+sha256sums=('744d1f50c5cde4a0826795008a65c0211174402a46cdb76e8a76df12e771bf5e')
 
 build() {
   make -C "aurora-sep-userspace-$_commit/fido" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" \

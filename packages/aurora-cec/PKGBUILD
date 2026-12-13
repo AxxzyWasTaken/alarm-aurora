@@ -1,24 +1,18 @@
 pkgname=aurora-cec
 pkgver=0.1.13
-pkgrel=1
+pkgrel=2
 pkgdesc='HDMI-CEC TV power, input switch, and volume control for the built-in HDMI port'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/aurora-platform'
 depends=('bash' 'coreutils' 'gawk' 'grep' 'systemd' 'v4l-utils')
-makedepends=('make' 'patch')
+makedepends=('make')
 checkdepends=('python')
 install=aurora-cec.install
-_commit=3d59ce931228b83fa37771e0837bbc3f02254908
-# 0001-cec-mixed-adapters.patch carries aurora-silicon/aurora-platform#64.
-source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit"
-        '0001-cec-mixed-adapters.patch')
-sha256sums=('6572f9581a5d129b764e4cade8d49a9720354e3d89eddd5d5042c3a7caaf2c8f'
-            'aaad37128eefc03c953b800eaf2f42f66f8f919c672f7c0d9c4ad93454dc343d')
+_commit=f7123d2206302dcad092262823fc374973e72c84
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
+sha256sums=('7d2af8a58578a7c6a85f36687729645d61079238788aa0264df16a646e3954f6')
 
-prepare() {
-  patch -d "aurora-platform-$_commit" -Np1 < 0001-cec-mixed-adapters.patch
-}
 
 check() {
   cd "aurora-platform-$_commit"

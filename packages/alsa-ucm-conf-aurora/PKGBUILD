@@ -1,12 +1,12 @@
 pkgname=alsa-ucm-conf-aurora
 pkgver=10.aurora2
-pkgrel=12
+pkgrel=13
 pkgdesc='Aurora Apple Silicon ALSA profiles including J700'
 arch=('any')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/alsa-ucm-conf-asahi'
 license=('BSD-3-Clause')
-_commit=a2bf6c5a3df020bc63648666aeca75bf3b4a1f05
+_commit=aab219ccc3cb2ec15f525b7ee2a9d71b79c0f5ed
 makedepends=('git')
 depends=('alsa-ucm-conf')
 provides=("alsa-ucm-conf-asahi=$pkgver" "alsa-ucm-conf-asahi-aurora=$pkgver")

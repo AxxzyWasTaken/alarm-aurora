@@ -9,6 +9,7 @@ import shutil
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('fex_payload', ROOT / 'scripts/check-fex-guest-payload.py')
@@ -27,6 +28,13 @@ def elf(elf_class, machine):
 
 class FinishedPayloadTests(unittest.TestCase):
     def setUp(self):
+        # These fixtures carry only ELF headers. Supply a legacy dynamic import
+        # for ordinary layout tests and override it in the import controls.
+        reader = mock.patch.object(validator.subprocess, 'run', return_value=mock.Mock(
+            returncode=0, stdout=b'(SONAME) Library soname: [libdisplay-info.so.3]\n'
+                                 b'1: 0 0 FUNC GLOBAL DEFAULT UND XML_GetCurrentByteIndex\n'))
+        reader.start()
+        self.addCleanup(reader.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.package = Path(self.tmp.name) / 'package'
@@ -259,6 +267,73 @@ class FinishedPayloadTests(unittest.TestCase):
         result, _, err = self.cli('--package-root', self.package)
         self.assertEqual(result, 1)
         self.assertIn('must not be redirected', err)
+
+    def test_guest_expat_imports_in_finished_libraries(self):
+        for subdir, library in [('lib', 'libgallium-26.3.0-devel.so'),
+                                ('lib32', 'libvulkan_intel.so'),
+                                ('lib', 'gbm/dri_gbm.so'), ('lib32', 'dri/zink_dri.so')]:
+            name = f'usr/{subdir}/{library}'
+            if subdir == 'lib32':
+                self.write(name, elf(1, 3))
+
+            def inspect(args, **kwargs):
+                output = b'(SONAME) Library soname: [libdisplay-info.so.3]\n'
+                output += b'1: 0 0 FUNC GLOBAL DEFAULT UND XML_GetCurrentLineNumber\n'
+                output += b'2: 0 0 FUNC GLOBAL DEFAULT 10 XML_GetCurrentByteIndex64\n'
+                if Path(args[-1]) == self.layer / name:
+                    output += b'3: 0 0 FUNC GLOBAL DEFAULT UND XML_GetCurrentColumnNumber64@EXPAT\n'
+                return mock.Mock(returncode=0, stdout=output)
+
+            with self.subTest(name=name), mock.patch.object(validator.subprocess, 'run', inspect):
+                self.assertEqual(self.errors(), f'{name}: guest Expat lacks XML_GetCurrentColumnNumber64')
+
+    def test_display_info_exports_are_checked_per_architecture(self):
+        def inspect(args, **kwargs):
+            path = Path(args[-1])
+            if path.name == 'libdisplay-info.so.3':
+                data = b'(SONAME) Library soname: [libdisplay-info.so.3]\n'
+                visibility = b'HIDDEN' if path.parent.name == bad else b'DEFAULT'
+                data += b'1: 0 0 FUNC GLOBAL ' + visibility + b' 12 di_info_parse_edid\n'
+            else:
+                data = b'1: 0 0 FUNC GLOBAL DEFAULT UND di_info_parse_edid\n'
+                data += b'2: 0 0 FUNC WEAK DEFAULT UND di_optional\n'
+                data += b'3: 0 0 FUNC GLOBAL DEFAULT 12 di_info_parse_edid\n'
+            return mock.Mock(returncode=0, stdout=data)
+
+        with mock.patch.object(validator.subprocess, 'run', inspect):
+            for bad in ('lib', 'lib32', None):
+                with self.subTest(bad=bad):
+                    expected = (f'usr/{bad}/libdisplay-info.so.3: missing exports di_info_parse_edid'
+                                if bad else '')
+                    self.assertEqual(self.errors(), expected)
+
+    def test_wrong_display_info_soname_or_dependency(self):
+        result = mock.Mock(returncode=0, stdout=b'(SONAME) Library soname: [libdisplay-info.so.2]\n'
+                                               b'(NEEDED) Shared library: [libdisplay-info.so.4]\n')
+        with mock.patch.object(validator.subprocess, 'run', return_value=result):
+            errors = self.errors()
+            self.assertIn('expected SONAME libdisplay-info.so.3', errors)
+            self.assertIn('unsupported libdisplay-info dependency', errors)
+
+    def test_display_info_dependency_requires_packaged_name(self):
+        for needed, valid in [('libdisplay-info.so', False), ('libdisplay-info.so.3', True),
+                              ('libdisplay-info.so.3.1', False), ('libdisplay-info.software', True)]:
+            with self.subTest(needed=needed):
+                data = (f'(SONAME) Library soname: [libdisplay-info.so.3]\n'
+                        f'(NEEDED) Shared library: [{needed}]\n').encode()
+                result = mock.Mock(returncode=0, stdout=data)
+                with mock.patch.object(validator.subprocess, 'run', return_value=result):
+                    errors = self.errors()
+                if valid:
+                    self.assertEqual(errors, '')
+                else:
+                    self.assertIn('unsupported libdisplay-info dependency', errors)
+
+    def test_unreadable_dynamic_imports_fail_closed(self):
+        for status in (0, 1):
+            with self.subTest(status=status), mock.patch.object(
+                    validator.subprocess, 'run', return_value=mock.Mock(returncode=status, stdout=b'')):
+                self.assertIn('cannot inspect dynamic imports', self.errors())
 
     def test_check_does_not_modify_payload(self):
         def snapshot():

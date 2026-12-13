@@ -1,6 +1,6 @@
 pkgname=aurora-nvidia-egpu
 pkgver=0.1.14
-pkgrel=1
+pkgrel=2
 pkgdesc='Opt-in Thunderbolt/USB4 NVIDIA eGPU bring-up and desktop session integration'
 arch=('any')
 license=('MIT')
@@ -8,9 +8,9 @@ url='https://github.com/aurora-silicon/aurora-platform'
 optdepends=('nvidia-open-aurora-dkms: patched NVIDIA open kernel modules for Apple Silicon 16K + user4k')
 checkdepends=('python')
 install=aurora-nvidia-egpu.install
-_commit=a7c2fbf1f9c0c75d080a952c6a369b77f78bc8a3
+_commit=f7123d2206302dcad092262823fc374973e72c84
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
-sha256sums=('ee21c183d2642e0c86679581bb737969d65e200bc459fd2ac30e918ed0a05129')
+sha256sums=('7d2af8a58578a7c6a85f36687729645d61079238788aa0264df16a646e3954f6')
 
 check() {
   cd "aurora-platform-$_commit"
