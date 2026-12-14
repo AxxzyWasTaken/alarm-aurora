@@ -48,17 +48,21 @@ build() {
   cd "mesa-$_commit"
   export MESA_GIT_SHA1_OVERRIDE=$_commit
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH
+  # Mesa moves the AGX sources from src/asahi to src/aurora and prefers the
+  # aurora driver option name; asahi_clc keeps its binary name.
+  local drv=asahi clc=src/asahi/clc/asahi_clc
+  if [[ -d src/aurora/clc ]]; then
+    drv=aurora
+    clc=src/aurora/clc/asahi_clc
+  fi
   local common=(--prefix=/usr --buildtype=release -Db_ndebug=true --wrap-mode=nodownload
-    -Dplatforms=x11,wayland -Dgallium-drivers=asahi,radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe -Dvulkan-drivers=asahi,amd,intel,intel_hasvk
+    -Dplatforms=x11,wayland -Dgallium-drivers="${drv},radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe" -Dvulkan-drivers="${drv},amd,intel,intel_hasvk"
     -Damd-options= -Ddraw-use-llvm=false
     -Dvulkan-layers= -Dglx=dri -Degl=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled
     -Dglvnd=enabled -Dgallium-rusticl=false -Dbuild-tests=false -Dvalgrind=disabled
     -Dvideo-codecs= -Dmicrosoft-clc=disabled -Dlibunwind=disabled -Dlmsensors=disabled)
   PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig:/usr/share/pkgconfig \
     meson setup tools "${common[@]}" --libdir=lib64 -Dllvm=enabled
-  # Mesa moves the AGX sources from src/asahi to src/aurora; the tool keeps its name.
-  local clc=src/asahi/clc/asahi_clc
-  [[ -d src/aurora/clc ]] && clc=src/aurora/clc/asahi_clc
   ninja -C tools -j"${OMARCHY_BUILD_JOBS:-10}" \
     src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 "$clc"
   printf '%s\n' '[binaries]' \
