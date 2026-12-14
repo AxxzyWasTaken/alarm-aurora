@@ -131,7 +131,11 @@ def plan(root, tracking, pins, resolve=lib.branch_tip, compare=lib.compare):
             continue
         relation = compare(entry['repository'], pin['commit'], tip['sha'], branch=entry['branch'])
         item['compare'] = relation
-        if relation['status'] == 'ahead':
+        if entry.get('manual_update_reason') and relation['status'] in ('ahead', 'diverged'):
+            # Report the tip without preparing an incomplete recipe change.
+            items.append({**item, 'status': 'manual-update-required',
+                          'reason': entry['manual_update_reason'], 'rewritten': relation['status'] == 'diverged'})
+        elif relation['status'] == 'ahead':
             items.append({**item, 'status': 'update'})
         elif relation['status'] == 'diverged':
             # The branch was rewritten. Propose it, but a person decides.
@@ -323,6 +327,9 @@ def merge_decision(items, uapi):
     """Whether CI success alone may merge this proposal, with reasons."""
     reasons = []
     for item in items:
+        if item.get('status') == 'manual-update-required':
+            reasons.append(f'{item["key"]}: {item["reason"]}')
+            continue
         if item.get('status') != 'update':
             continue
         if item['merge'] == 'manual':
