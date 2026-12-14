@@ -48,6 +48,7 @@ source=(
   0003-apple-resting-contacts.patch
   0004-apple-contact-recovery.patch
   0005-apple-contact-geometry.patch
+  0006-apple-gesture-replacement-tests.patch
   test-apple-landing.c
 )
 sha256sums=(
@@ -57,6 +58,7 @@ sha256sums=(
   'dbc9d7d551c6ebb035f02e9fbc31145d89155fefc48b6c5565dfeacad4d3563f'
   '73ec06aa75057533f6c014975df0c181a7eaa1a5cfd58fcccdb363eab3cda08c'
   'a780b2b64d9d7c023fe08ea3c99e8c62ac6a5186da74a291c4c13edadfb6fd19'
+  '3cdf05bb0ed3ecf8767e3764670e1c4fd810180255f00ebc5e7e39aa87dec408'
   '68c448f9abef834c8c354f96c047196da426e7d151984ad6a1c76277514b7ad5'
 )
 
@@ -66,6 +68,7 @@ prepare() {
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0003-apple-resting-contacts.patch
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0004-apple-contact-recovery.patch
   patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0005-apple-contact-geometry.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0006-apple-gesture-replacement-tests.patch
 }
 
 build() {
