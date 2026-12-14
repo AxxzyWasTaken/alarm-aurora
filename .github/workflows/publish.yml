@@ -222,7 +222,7 @@ jobs:
               --repository "$GITHUB_REPOSITORY" --output input-packages
           fi
       - id: versions
-        name: Refuse version regressions against the newest snapshot
+        name: Refuse downgrades and same-version archive changes
         env:
           GH_TOKEN: ${{ github.token }}
           ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade || false }}
