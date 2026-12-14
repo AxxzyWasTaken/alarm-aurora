@@ -22,6 +22,8 @@ class AuraStage1Tests(unittest.TestCase):
         self.assertIn('ESP_STAGE2=1', build.split('make clean', 3)[3])
         package = text.split('\npackage() {\n', 1)[1].split('\n}\n', 1)[0]
         self.assertIn('install -Dm644 stage1/aura-secure-raw.bin "$pkgdir/usr/share/aura/stage1/aura-secure-raw.bin"', package)
+        self.assertIn('install -Dm644 build/aura-boot.macho "$srcdir/stage1/aura-secure-boot.macho"', secure)
+        self.assertIn('install -Dm644 stage1/aura-secure-boot.macho "$pkgdir/usr/share/aura/stage1/aura-secure-boot.macho"', package)
         self.assertNotIn('nobody.pub', package)
         for tool in ('fill_stage1_config.py', 'secboot_sign.py', 'macho_boot_object.py'):
             self.assertIn(tool, package)
