@@ -35,8 +35,8 @@ defaults:
   run:
     shell: bash
 concurrency:
-  group: track-firefox
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('track-firefox-pr-{0}', github.event.pull_request.number) || 'track-firefox' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   track:
     runs-on: ubuntu-24.04
