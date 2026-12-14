@@ -21,6 +21,19 @@ SHARED = ('.github/workflows/packages.yml',
 # packages.yml runs this builder only for the multilib guest. Keep the
 # workflow itself shared, so a change to that routing invalidates every job.
 GUEST_INPUTS = ('scripts/ci-build-fex-guest', 'scripts/check-fex-guest-payload.py')
+BUILDER_SCRIPT = 'scripts/ci-build-package'
+# Guarded blocks in scripts/ci-build-package that only run when a recipe tree
+# provides the named relative path. A change limited to such a block cannot
+# alter builds of recipes that lack that path in both commits.
+CONDITIONAL_BUILDER_BLOCKS = (
+    ('keys/pgp', re.compile(
+        r'(?:^[ \t]*#[^\n]*\n)*'
+        r'^[ \t]*if \[\[ -d keys/pgp \]\]; then\n'
+        r'(?:(?!^[ \t]*fi\b).*\n)*'
+        r'^[ \t]*fi\n',
+        re.MULTILINE,
+    )),
+)
 PACKAGE = re.compile(r'[A-Za-z0-9_.+:~-]+\.pkg\.tar\.(xz|zst|gz)')
 
 
@@ -39,14 +52,53 @@ def eligible_recipes(root, metadata, repository):
         raise ValueError('Not a successful native main-branch or manual build from this repository')
     if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', commit, 'HEAD']).returncode:
         raise ValueError('Build source is not merged into the publisher')
+    builder_changed = False
     for path in SHARED:
-        if git(root, 'rev-parse', f'{commit}:{path}') != git(root, 'rev-parse', f'HEAD:{path}'):
+        if path == BUILDER_SCRIPT:
+            if git(root, 'ls-tree', commit, '--', path) != git(root, 'ls-tree', 'HEAD', '--', path):
+                builder_changed = True
+        elif git(root, 'rev-parse', f'{commit}:{path}') != git(root, 'rev-parse', f'HEAD:{path}'):
             raise ValueError(f'Build tooling changed: {path}')
+    commit_builder = head_builder = None
+    affected_by_block = {}
+    if builder_changed:
+        commit_mode = git(root, 'ls-tree', commit, '--', BUILDER_SCRIPT).split(' ', 1)[0]
+        head_mode = git(root, 'ls-tree', 'HEAD', '--', BUILDER_SCRIPT).split(' ', 1)[0]
+        if commit_mode != head_mode:
+            raise ValueError(f'Build tooling changed: {BUILDER_SCRIPT}')
+        commit_builder = git(root, 'show', f'{commit}:{BUILDER_SCRIPT}') + '\n'
+        head_builder = git(root, 'show', f'HEAD:{BUILDER_SCRIPT}') + '\n'
+        stripped_commit, stripped_head = commit_builder, head_builder
+        for relpath, pattern in CONDITIONAL_BUILDER_BLOCKS:
+            stripped_commit = pattern.sub('', stripped_commit)
+            stripped_head = pattern.sub('', stripped_head)
+        if stripped_commit != stripped_head:
+            raise ValueError(f'Build tooling changed: {BUILDER_SCRIPT}')
+        # One O(1) tree walk per commit to find which recipes contain any conditional path.
+        all_paths = set()
+        for ref in (commit, 'HEAD'):
+            tree_out = git(root, 'ls-tree', '-r', '-t', '--name-only', ref, '--', 'packages')
+            all_paths.update(tree_out.splitlines())
+        for relpath, _ in CONDITIONAL_BUILDER_BLOCKS:
+            suffix = '/' + relpath
+            affected_by_block[relpath] = {
+                entry.split('/', 2)[1]
+                for entry in all_paths
+                if entry.startswith('packages/') and entry.endswith(suffix)
+            }
     previous = json.loads(git(root, 'show', f'{commit}:sources.json'))
     current = json.loads((root / 'sources.json').read_text())
     result = set()
     for recipe in (root / 'packages').glob('*/PKGBUILD'):
         name = recipe.parent.name
+        if builder_changed:
+            effective_commit, effective_head = commit_builder, head_builder
+            for relpath, pattern in CONDITIONAL_BUILDER_BLOCKS:
+                if name not in affected_by_block[relpath]:
+                    effective_commit = pattern.sub('', effective_commit)
+                    effective_head = pattern.sub('', effective_head)
+            if effective_commit != effective_head:
+                continue
         if name == 'mesa-aurora-fex-guest':
             # Compare modes as well as blob IDs. Missing helpers cannot qualify.
             inputs = git(root, 'ls-tree', 'HEAD', '--', *GUEST_INPUTS)

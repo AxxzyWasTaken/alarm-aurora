@@ -106,6 +106,61 @@ class PublicationTests(unittest.TestCase):
                 self.commit()
                 self.assertEqual(self.eligible(), others | {'alarm-mesa-aurora-fex-guest'})
 
+    def test_conditional_pgp_block_only_invalidates_recipes_with_pgp_keys(self):
+        before = (
+            '#!/bin/bash\n'
+            'set -euo pipefail\n'
+            'cd /tmp/package-build\n'
+            'runuser -u builder -- makepkg --syncdeps --noconfirm\n'
+        )
+        after = (
+            '#!/bin/bash\n'
+            'set -euo pipefail\n'
+            'cd /tmp/package-build\n'
+            '  # Import bundled upstream signing keys into the disposable builder keyring.\n'
+            '  if [[ -d keys/pgp ]]; then\n'
+            '    runuser -u builder -- gpg --batch --import keys/pgp/*.asc\n'
+            '  fi\n'
+            'runuser -u builder -- makepkg --syncdeps --noconfirm\n'
+        )
+        (self.root / 'scripts/ci-build-package').write_text(before)
+        pgp = self.root / 'packages/fwupd/keys/pgp'
+        pgp.mkdir(parents=True)
+        (self.root / 'packages/fwupd/PKGBUILD').write_text('pkgver=1\n')
+        (pgp / 'upstream.asc').write_text('KEY\n')
+        self.commit()
+        self.metadata['head_sha'] = self.git('rev-parse', 'HEAD')
+        others = {'alarm-linux-aurora', 'alarm-firstboot', 'alarm-mesa'}
+        self.assertEqual(self.eligible(), others | {'alarm-fwupd'})
+
+        (self.root / 'scripts/ci-build-package').write_text(after)
+        self.commit()
+        self.assertEqual(self.eligible(), others)
+
+    def test_unconditional_builder_edit_and_mode_change_invalidate_all_recipes(self):
+        before = (
+            '#!/bin/bash\n'
+            'set -euo pipefail\n'
+            'cd /tmp/package-build\n'
+            'runuser -u builder -- makepkg --syncdeps --noconfirm\n'
+        )
+        script = self.root / 'scripts/ci-build-package'
+        script.write_text(before)
+        script.chmod(0o755)
+        self.commit()
+        self.metadata['head_sha'] = self.git('rev-parse', 'HEAD')
+
+        script.write_text(before.replace('--noconfirm', '--noconfirm --nocheck'))
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'Build tooling changed: scripts/ci-build-package'):
+            self.eligible()
+
+        script.write_text(before)
+        script.chmod(0o644)
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'Build tooling changed: scripts/ci-build-package'):
+            self.eligible()
+
     def test_alias_recipes_cannot_reuse_an_artifact_after_its_source_pin_moves(self):
         for name in ('alsa-utils-aurora', 'aurora-flatpak-gl'):
             recipe = self.root / 'packages' / name / 'PKGBUILD'
