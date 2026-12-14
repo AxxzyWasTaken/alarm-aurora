@@ -80,6 +80,10 @@ class CheckTests(lb.Fixture):
         self.native()
         self.uki.write_bytes(b'not a PE image')
         self.assert_fails('is not a UKI')
+        # Cut off inside the COFF header, right after the PE signature.
+        self.uki.write_bytes(b'MZ' + bytes(0x3a) + struct.pack('<I', 0x40) + b'PE\0\0' + bytes(4))
+        r = self.assert_fails('is not a UKI')
+        self.assertNotIn('Traceback', r.stderr)
 
     def test_a_kernel_or_initramfs_newer_than_the_uki_is_stale(self):
         self.native()

@@ -98,7 +98,7 @@ def pe_sections(data):
     if len(data) < 0x40 or data[:2] != b'MZ':
         return None
     pe = struct.unpack_from('<I', data, 0x3c)[0]
-    if data[pe:pe + 4] != b'PE\0\0':
+    if data[pe:pe + 4] != b'PE\0\0' or pe + 24 > len(data):
         return None
     count, optional = struct.unpack_from('<H', data, pe + 6)[0], struct.unpack_from('<H', data, pe + 20)[0]
     table, out = pe + 24 + optional, {}
