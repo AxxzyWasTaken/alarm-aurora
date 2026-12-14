@@ -375,7 +375,7 @@ def assemble(args):
         report = checked.stdout + checked.stderr
         if checked.returncode:
             print(report, file=sys.stderr)
-            raise SystemExit('The new snapshot would downgrade packages on this channel.')
+            raise SystemExit('The new snapshot failed the package version check on this channel.')
     total = sum(path.stat().st_size for path in site.rglob('*') if path.is_file())
     if total >= SITE_BUDGET:
         raise SystemExit(f'site is {total} bytes; Pages allows about 1 GB')

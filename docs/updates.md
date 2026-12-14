@@ -148,6 +148,17 @@ backup files and a conflict without being listed.
 | `images.yml` | manual | Builds an image from a snapshot; `channel` sets the feed it follows |
 | `publish-payload.yml` | manual | Signed payload release from an image build; catalog adoption stays manual |
 
+### Rebuilding a package
+
+Pacman skips an installed version even if the package archive has changed.
+Before signing, `check-feed-versions.py` compares the input archives with the
+newest snapshot. Deployment repeats the comparison against the live channel.
+For versions that compare equal under pacman's rules, both checks require
+the same archive SHA-256, including build metadata. Reuse the published
+archive for unchanged packages. For a changed build, advance `pkgrel` or
+`pkgver` and rebuild. Rollback approval permits a lower version and still
+rejects different archives at the same version.
+
 ## Common tasks
 
 ```sh

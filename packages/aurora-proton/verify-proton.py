@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check replacement ntdll and FEX Wine library ABIs and retain GE runtime paths."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -144,11 +145,20 @@ def verify_fex_wine(original_wine_dir, replacement_wine_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fex-wine", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fex-wine", action="store_true",
                         help="Verify libarm64ecfex and libwow64fex DLL + Unix pairs between GE and built wine libdirs.")
+    mode.add_argument("--arm64x", action="store_true",
+                        help="Check GE Windows DLLs and write their hotpatch inventory to JSON.")
     parser.add_argument("original", type=Path)
     parser.add_argument("replacement", type=Path)
     arguments = parser.parse_args()
+    if arguments.arm64x:
+        import arm64x
+        files = arm64x.inventory(arguments.original)
+        arguments.replacement.write_text(json.dumps(files, indent=2) + "\n")
+        print(f"Verified {len(files)} DLLs, {sum(item['thunks'] for item in files.values())} ARM64X import thunks")
+        return
     if arguments.fex_wine:
         verify_fex_wine(arguments.original, arguments.replacement)
     else:

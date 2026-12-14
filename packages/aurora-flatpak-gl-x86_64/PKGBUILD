@@ -4,7 +4,7 @@
 # Mac (see its aurora-flatpak-gl helper).
 pkgname=aurora-flatpak-gl-x86_64
 epoch=1
-pkgver=27.0.0_devel.202612130948.53d0ae50e04
+pkgver=27.0.0_devel.202612142314.b1866b40098
 pkgrel=2
 pkgdesc='Aurora Mesa x86_64 Flatpak GL extension for Freedesktop 25.08 and 26.08, for apps under FEX'
 arch=('any')
@@ -13,8 +13,8 @@ license=('MIT')
 makedepends=('flatpak' 'flatpak-builder' 'dbus' 'python')
 # The extension is x86_64 and runs against the Freedesktop runtime, not this host.
 options=('!strip' '!debug')
-_commit=53d0ae50e04548032bc649f8d0fae3baca530808
-_sha256=3678286ca6f815082915e2a533a8cfe46a1919353143dee0dd28b1d68f50f5bd
+_commit=b1866b40098ce17927a7673756095c72dc4e79dd
+_sha256=afcdc5b434977463ef8a7a9aa86a91c7476e3ec14e9fd8d5d402b44242403910
 source=(build-extension.sh org.freedesktop.Platform.GL.aurora.yml.in validate-tree.py LICENSE)
 sha256sums=('286a325f3653a5babacf51afd496bd935f56a887df6e2dfea31637c179f9200d'
             'b55071966b5b2eb0295a78cba847bf3fb721e366a0ebdec55a495b77abecf91b'
@@ -41,7 +41,7 @@ build() {
 }
 
 package() {
-  depends=('fex-emu>=2610.r202612121133.83f95809e5b-2')
+  depends=('fex-emu>=2610.r202612142217.5c4878c2822-2')
   local branch tree
   for branch in 25.08 26.08; do
     tree="$pkgdir/usr/share/aurora-flatpak-gl/x86_64/$branch"

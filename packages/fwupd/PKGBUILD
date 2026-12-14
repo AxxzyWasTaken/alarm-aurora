@@ -1,0 +1,174 @@
+# Maintainer: Bruno Pagani <archange@archlinux.org>
+# Maintainer: Filipe Laíns (FFY00) <lains@archlinux.org>
+# Maintainer: Frederik Schwan <freswa at archlinux dot org>
+# Contributor: Mirco Tischler <mt-ml at gmx dot de>
+
+pkgbase=fwupd
+pkgname=(
+  fwupd
+  fwupd-docs
+  fwupd-modemmanager
+)
+pkgver=2.1.10
+pkgrel=2.2
+pkgdesc="Simple daemon to allow session software to update firmware"
+arch=(aarch64)
+url='https://github.com/fwupd/fwupd'
+license=(LGPL-2.1-or-later)
+depends=(
+  bash
+  curl
+  fwupd-efi
+  glib2
+  glibc
+  gnutls
+  hicolor-icon-theme
+  libdrm
+  libgcc
+  libusb
+  libmnl
+  libxmlb
+  passim
+  polkit
+  shared-mime-info
+  sqlite
+  systemd-libs
+  tpm2-tss
+  udisks2
+  xz
+  zlib
+)
+makedepends=(
+  bash-completion
+  gi-docgen
+  git
+  gnu-efi-libs
+  gobject-introspection
+  libcurl.so
+  libmbim libmbim-glib.so
+  libmm-glib libmm-glib.so
+  libpassim.so
+  libqmi libqmi-glib.so
+  meson
+  noto-fonts
+  noto-fonts-cjk
+  python-jinja
+  python-cairo
+  python-dbus
+  python-dbusmock
+  python-gobject
+  umockdev
+  vala
+  valgrind
+)
+optdepends=(
+  "bluez: Update bluetooth devices"
+)
+source=(
+  "git+https://github.com/fwupd/fwupd.git#tag=${pkgver}?signed"
+  fwupd.sysusers
+  fwupd-refresh.rules
+  fwupd-arm-hsi.patch
+)
+sha512sums=('7c5032d64a5354dca3c42f19ddaff18cd0b8cb4f3ceaffde6c1a690bd40a07cbdc49116fc2af491812c5bb722613f748b5e1ce5b28cc98bec880f1d29cdd2930'
+            'f9a99c60786a2b98e0de439a9288af61b2c0716f8339a4c93e2df7108d2a7f9ef8128967dcaa1e12022ffa647945bf5eb3749e38cac83e00a28cbc5b015fbee9'
+            '4ae3ac1c8c368bd262b601e3b33ba25719fdd870a5fc20eb56839518efbec2d07664924e10dc2f767f577596fa839eb972c219f1288c6792a408128cbb9e00e1'
+        '0c763166dafa7970376593aa276aee27d59f8d7c93bf36ea0c93595ed6f97d950368da367999f2dcd25d51919a58de1f26d0619c8cec8c309b5c71908125e192')
+b2sums=('726eb238f47b2341fe3476890614a9de63cdf669959f74a2477720b1e823e75cb7213d2494926f8c06126836c21258355fe7fb9a8a3590fe57d79b4d05e6ec54'
+        'c294c6dd324c0ad0d752affdc459d427d34f4bf865def099ac0e25db6b5dfbfcf645ca325e4e7732d1256e75c624ff27094d5c814726909c7e348128a9dd93f9'
+        '3b296f6512320b32589d6160d1374dc0c071b3668ec024d2d5c1aea2072a3961f19b5f775979e7c3193697848318a827af331246e88ccae99720f6195dbf5a00'
+        '9085a638c160898380f8a8b16228705d92d4ee86e4bc58fcfda94d066f28729e6e97f110845099373633be37301b6c2747c47e1a05672773763afdba8862caa3')
+validpgpkeys=(163EB50119225DB3DF8F49EA17ACBA8DFA970E17) # Richard Hughes <richard@hughsie.com>
+
+prepare() {
+  git -C fwupd apply "../fwupd-arm-hsi.patch"
+}
+
+build() {
+  local meson_options=(
+    -D docs=enabled
+    -D efi_binary=false
+    -D supported_build=enabled
+    -D systemd_unit_user=fwupd
+    -D p2p_policy=none
+  )
+
+  meson_options+=(-D hsi=enabled)
+
+  arch-meson ${pkgname} build "${meson_options[@]}"
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+_pick() {
+  local p="$1" f d; shift
+  for f; do
+    d="$srcdir/$p/${f#$pkgdir/}"
+    mkdir -p "$(dirname "$d")"
+    mv "$f" "$d"
+    rmdir -p --ignore-fail-on-non-empty "$(dirname "$f")"
+  done
+}
+
+package_fwupd() {
+  depends+=(
+    curl libcurl.so
+    passim libpassim.so
+  )
+  optdepends=(
+    'fwupd-modemmanager: Update modem firmware'
+    'python-dbus: Firmware packaging tools'
+    'python-gobject: Firmware packaging tools'
+  )
+  provides=(libfwupd.so)
+  backup=(
+    'etc/fwupd/fwupd.conf'
+    'etc/fwupd/remotes.d/lvfs-testing.conf'
+    'etc/fwupd/remotes.d/lvfs.conf'
+    'etc/fwupd/remotes.d/vendor-directory.conf'
+  )
+
+  meson install -C build --destdir "${pkgdir}"
+  # Add fwupd user https://bugs.archlinux.org/task/79653
+  install -D -m644 fwupd.sysusers "${pkgdir}"/usr/lib/sysusers.d/fwupd.conf
+  # Remove the tests
+  rm -r "${pkgdir}"/usr/{lib,share}/installed-tests/
+  # Conflicts with the dbxtool package
+  mv "${pkgdir}"/usr/bin/{,fwupd-}dbxtool
+  mv "${pkgdir}"/usr/share/man/man1/{,fwupd-}dbxtool.1
+  # Remove msr module-load config as it is built-in
+  rm -f "${pkgdir}"/usr/lib/modules-load.d/fwupd-msr.conf
+  # Compile Python scripts
+  python -m compileall -d /usr/share "${pkgdir}"/usr/share
+  python -O -m compileall -d /usr/share "${pkgdir}"/usr/share
+
+  install -Dm644 -t "${pkgdir}"/usr/share/polkit-1/rules.d fwupd-refresh.rules
+
+  _pick docs "${pkgdir}"/usr/share/doc/{,fwupd/}{libfwupdplugin,libfwupd}
+  _pick modemmanager "${pkgdir}"/usr/lib/fwupd-${pkgver}/libfu_plugin_modem_manager.so
+}
+
+package_fwupd-docs() {
+  pkgdesc="Simple daemon to allow session software to update firmware - documentation"
+  depends=()
+  mv docs/* "${pkgdir}"
+}
+
+package_fwupd-modemmanager() {
+  pkgdesc="ModemManager plugin for fwupd"
+  depends=(
+    "fwupd=${pkgver}-${pkgrel}"
+    glib2
+    glibc
+    libgcc
+    libmbim libmbim-glib.so
+    libmm-glib libmm-glib.so
+    libqmi libqmi-glib.so
+    libxmlb
+  )
+  optdepends=()
+  mv modemmanager/* "${pkgdir}"
+}

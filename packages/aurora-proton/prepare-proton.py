@@ -148,7 +148,8 @@ def parse_replacements(manifest):
 def prepare(source, data, cache, offline=None):
     source = Path(source).resolve(strict=True)
     manifest = json.loads((source / 'manifest.json').read_text())
-    if (manifest.get('schema') != 1
+    if (manifest.get('schema') not in (1, 2)
+            or (manifest['schema'] == 2 and not isinstance(manifest.get('arm64x'), dict))
             or not re.fullmatch(r'[0-9a-f]{64}', manifest.get('archive_sha256', ''))
             or not re.fullmatch(r'[0-9a-f]{64}', manifest.get('ntdll_sha256', ''))
             or not manifest.get('archive_url', '').startswith('https://')
@@ -187,6 +188,12 @@ def prepare(source, data, cache, offline=None):
                                | (stat.S_IXUSR if path.is_dir() else 0))
             for target_rel, replacement in verified_files:
                 shutil.copyfile(replacement, payload / target_rel)
+            if manifest['schema'] == 2:
+                import arm64x
+                windows = payload.resolve() / 'files/lib/wine/aarch64-windows'
+                if windows.resolve() != windows:
+                    raise ValueError('invalid GE Windows DLL directory')
+                arm64x.install(windows, manifest['arm64x'])
             compatibility = payload / 'compatibilitytool.vdf'
             text = compatibility.read_text()
             if manifest['original_tool'] not in text:

@@ -1,6 +1,6 @@
 pkgname=aurora-gnome-topbar
-pkgver=44.71
-pkgrel=2
+pkgver=44.75
+pkgrel=1
 pkgdesc='Split GNOME top bar around Apple silicon display cutouts'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -20,20 +20,22 @@ source=(aurora-topbar-extension.js
         aurora-gdm-monitors-sync
         60-aurora-gdm-monitors-sync-gdm.conf
         60-aurora-gdm-monitors-sync-user.conf)
-sha256sums=('08c309f33c36e2b520cdffd33d6ac50b73d97ab2f0bee0c106c564dc30048964'
-            'c20d3c264a984f20e52d94e99568102ab96891a4de3768f8d6d7195d93559de9'
-            'e4bf815216fac14e5c02c0762ecd61d3431faeb357b63280897cc2243a39e08b'
-            '10e26a6dddd2e0db650dea59eeb962bce282e7a01352775757d72e5b1d56e683'
-            'd650cf52eae1fbdad5ad6545ef0cd3f57fc9cda15b94cb505054c187875ef876'
-            '50565398ef5d32d458e9a963eaa5d036e2445ecdf636d3b5c7d2ad4a297fafa3'
-            '885cccc9c7dcf9193070d626da670c0d10eeaef0b08f256bd7f0ebd8b1158fe6'
-            '47ebb897a2f76d127375774a3cde32c753db5b8d32e973b0ca7c63c47bc3784a'
-            '9665b88151007bd1573b5b8321f074d62f51630de812074d78a764fddd5d4208'
-            '135fb51b6cf29de10d221b15dfdbbb1bfc0878ad57b38f1e546df987b5f83422'
-            '8b28f1cdd3ee5860287160b663cc0ff842407bcb4fd85fbffd5b713ef1ebafb3'
-            '1e996f9df3cc64ccc62da7e131d88d80b405a66aaa2315eb02134839bae397c1'
-            'e309a5dc389c2b899b7ae7b36870fc1d804a0295f6b14e5fdc2debcfa9d236ca'
-            'f2ccce935ae3716c6c1724c24a320c67143720e235e3aaad1bb03b9031002e69')
+sha256sums=(
+  '074672f4fe305cc397eab11139ec56d8e82d76868ec6b9245081b18f0c9e1319'
+  'd861c8657a97148c810f1f34029b62d7284aadea3bef5b2d2f6110e0450d7e9e'
+  'd188d31e54c4628dd7a2ebf8aa05567d3f567cf72f6850936248b4db7a839e8f'
+  '10e26a6dddd2e0db650dea59eeb962bce282e7a01352775757d72e5b1d56e683'
+  '03a563c59cced2dafcce16d53e9c30d21990e733c3a14308472650bbb37cb38d'
+  '50565398ef5d32d458e9a963eaa5d036e2445ecdf636d3b5c7d2ad4a297fafa3'
+  '94603180091416c5503f38b93051e62cd55bc05859e9a8982bfd92d033ee421a'
+  '47ebb897a2f76d127375774a3cde32c753db5b8d32e973b0ca7c63c47bc3784a'
+  '9665b88151007bd1573b5b8321f074d62f51630de812074d78a764fddd5d4208'
+  '135fb51b6cf29de10d221b15dfdbbb1bfc0878ad57b38f1e546df987b5f83422'
+  '8b28f1cdd3ee5860287160b663cc0ff842407bcb4fd85fbffd5b713ef1ebafb3'
+  '1e996f9df3cc64ccc62da7e131d88d80b405a66aaa2315eb02134839bae397c1'
+  'e309a5dc389c2b899b7ae7b36870fc1d804a0295f6b14e5fdc2debcfa9d236ca'
+  'f2ccce935ae3716c6c1724c24a320c67143720e235e3aaad1bb03b9031002e69'
+)
 
 package() {
   local extdir="$pkgdir/usr/share/gnome-shell/extensions/aurora-topbar@aurorasilicon.org"
