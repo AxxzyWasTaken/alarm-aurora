@@ -1,7 +1,7 @@
 # Native GE-Proton bundle with ABI-matched ARM64 ntdll and matching Aurora FEX Wine libraries.
 pkgname=aurora-proton
 pkgver=11.9
-pkgrel=4
+pkgrel=5
 pkgdesc='Native ARM64 Proton SVE, audio, and FEX Wine fixes with verified first-launch GE preparation'
 arch=('aarch64')
 url='https://github.com/GloriousEggroll/proton-ge-custom'
@@ -18,8 +18,8 @@ _commit=01bfbf67b35418fdd705f2be09e0bfb43eece24b
 _geversion=11-9
 _wine_commit=981e2f0b9007fd70a6e0ed6119cb18f4164e26f9
 _staging_commit=6cc805ea57132eeaf44764e9213823c9b8d0d300
-_fex_commit=83f95809e5bab652de97389456ef5e6d21c2c297
-_fex_sha256=13df684027082df804bc79c0c1c312ebcad6a0e168b6a0d0383cad734439cfc4
+_fex_commit=5c4878c282216b257dfb6abf541c895973fe99b8
+_fex_sha256=e650760a18189af443e4a831b1f4875e096362b9528cdd5b2eee37ca5969173b
 _llvm_mingw_ver=20261117
 _llvm_mingw_archive="llvm-mingw-${_llvm_mingw_ver}-ucrt-ubuntu-22.04-aarch64.tar.xz"
 _revision=Aurora-Proton${_geversion}-${pkgrel}.alarm
