@@ -20,7 +20,7 @@ arch=(aarch64)
 depends=(
   accountsservice
   bolt
-  'fwupd>=2.1.10-2.1'
+  fwupd
   cairo
   colord-gtk4
   cups-pk-helper
@@ -145,7 +145,6 @@ check() {
 
 package() {
   optdepends=(
-    'fwupd: device security panel'
     'gnome-remote-desktop: screen sharing'
     'gnome-user-share: WebDAV file sharing'
     'malcontent: application permission control'
