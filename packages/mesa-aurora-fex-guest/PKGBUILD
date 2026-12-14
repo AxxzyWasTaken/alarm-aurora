@@ -56,12 +56,15 @@ build() {
     -Dvideo-codecs= -Dmicrosoft-clc=disabled -Dlibunwind=disabled -Dlmsensors=disabled)
   PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig:/usr/share/pkgconfig \
     meson setup tools "${common[@]}" --libdir=lib64 -Dllvm=enabled
+  # Mesa moves the AGX sources from src/asahi to src/aurora; the tool keeps its name.
+  local clc=src/asahi/clc/asahi_clc
+  [[ -d src/aurora/clc ]] && clc=src/aurora/clc/asahi_clc
   ninja -C tools -j"${OMARCHY_BUILD_JOBS:-10}" \
-    src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc
+    src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 "$clc"
   printf '%s\n' '[binaries]' \
     "mesa_clc = '$PWD/tools/src/compiler/clc/mesa_clc'" \
     "vtn_bindgen2 = '$PWD/tools/src/compiler/spirv/vtn_bindgen2'" \
-    "asahi_clc = '$PWD/tools/src/asahi/clc/asahi_clc'" > tools.ini
+    "asahi_clc = '$PWD/tools/$clc'" > tools.ini
   local drivers=(-Dllvm=disabled -Dspirv-tools=disabled -Dmesa-clc=system
     -Dprecomp-compiler=system --native-file tools.ini)
   PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig:/usr/share/pkgconfig \
