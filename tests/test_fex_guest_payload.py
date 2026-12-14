@@ -190,6 +190,24 @@ class FinishedPayloadTests(unittest.TestCase):
         self.rename_to_new_names()
         self.assertEqual(self.errors(), '')
 
+    def test_duplicate_icds_fail_with_or_without_the_old_driver(self):
+        self.rename_to_new_names()
+        for _, arch, libdir, elf_class, machine in validator.ARCHITECTURES:
+            old = f'usr/share/vulkan/icd.d/asahi_icd.{arch}.json'
+            driver = f'usr/{libdir}/libvulkan_asahi.so'
+            self.write(old, json.dumps({'ICD': {'library_path': '/' + driver}}))
+            self.assertIn(f'duplicate Vulkan manifests for {arch}', self.errors())
+            self.write(driver, elf(elf_class, machine))
+            self.assertIn(f'duplicate Vulkan manifests for {arch}', self.errors())
+            (self.layer / old).unlink()
+            (self.layer / driver).unlink()
+            self.assertEqual(self.errors(), '')
+
+    def test_broken_new_manifest_is_not_hidden_by_the_old_one(self):
+        name = 'usr/share/vulkan/icd.d/aurora_icd.i686.json'
+        (self.layer / name).symlink_to('absent.json')
+        self.assertIn(name + ': missing', self.errors())
+
     def test_new_icd_is_checked_ahead_of_a_stale_old_one(self):
         self.rename_to_new_names()
         for _, arch, libdir, elf_class, _ in validator.ARCHITECTURES:
