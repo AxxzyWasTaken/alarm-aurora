@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=21
+pkgrel=22
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -11,7 +11,6 @@ source=(malcontent-signal.conf malcontent-webd-update-signal.conf LICENSE 50-aft
         drkonqi-ordering.conf nm-dispatcher-persist.conf
         62-aurora-gpu-render-only.rules aurora-wake-for-network 63-aurora-wake-for-network.rules
         90-aurora-reboot-watchdog.conf 64-aurora-trackpad-clicks.rules
-        60-aurora-trackpad-palms.quirks
         aurora-power-defaults.service
         85-aurora-brcmfmac-powersave.conf
         60_aurora-apple-keys.gschema.override
@@ -32,7 +31,6 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             '0be29e0fa34810c330a19fce2fbcd15e38892f8c7b7087f1d70887fc05c9ba93'
             '63ff486b0b413a27da093e16f61c22c31f76b4429877980e4f8b0789c86828a9'
             'dffdbfc709f0022c719af09fc2c938e7e78e4d4a48556b9e7f5c53b10d1da4b1'
-            'ebdf7eb43ddae220cbfd179c9b024e993581b4df97baa98a7a7c8b204c9a5711'
             '056719d6fb9b560c0f63bff70a978efe84a4d48bdf63bb6cf1bd8c3b4127378e'
             'c97d450173ebbd43d302d29be203e4de8d53aa068783409859b15f88df4bea9f'
             '3b070f509b229a9e47ebc621fd1399072db1223c84158592911ba4c8c65ab942'
@@ -67,8 +65,6 @@ package() {
   install -Dm644 aurora-accel.sysusers "$pkgdir/usr/lib/sysusers.d/aurora-accel.conf"
   install -Dm644 36-aurora-accel-permissions.hook \
     "$pkgdir/usr/share/libalpm/hooks/36-aurora-accel-permissions.hook"
-  # Trackpads whose kernel decides palms by size itself (T6041: J614c, J616c): no libinput palm size threshold.
-  install -Dm644 60-aurora-trackpad-palms.quirks "$pkgdir/usr/share/libinput/60-aurora-trackpad-palms.quirks"
   # The Mission Control key (F3, XF86LaunchA) opens the GNOME overview, as on macOS.
   # glib2's pacman hook compiles it; without gnome-shell the override is ignored.
   install -Dm644 60_aurora-apple-keys.gschema.override \
