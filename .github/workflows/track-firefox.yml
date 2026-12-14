@@ -81,6 +81,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Merge a proposal that passed
         id: merge
+        if: github.event_name != 'pull_request'
         env:
           IMPORT_BRANCH: ${{ steps.import.outputs.branch }}
           IMPORT_TREE: ${{ steps.import.outputs.tree }}
@@ -195,5 +196,5 @@ jobs:
             [[ auto/$old == "$branch" ]] || act git push origin --delete "auto/$old"
           done
           say "proposed $branch"
-      - if: steps.merge.outputs.failed == '1'
+      - if: steps.merge.outputs.failed == '1' && github.event_name != 'pull_request'
         run: exit 1
