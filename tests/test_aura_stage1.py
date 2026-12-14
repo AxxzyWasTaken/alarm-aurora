@@ -1,7 +1,12 @@
+import json
 from pathlib import Path
 import unittest
 ROOT = Path(__file__).resolve().parents[1]
 class AuraStage1Tests(unittest.TestCase):
+    def test_stage1_commit_matches_sources_json(self):
+        stage1 = json.loads((ROOT / 'sources.json').read_text())['aura']['extra_sources']['aura-stage1']['commit']
+        text = (ROOT / 'packages/aura/PKGBUILD').read_text()
+        self.assertIn(f'_stage1_commit={stage1}\n', text)
     def test_both_stage1_forms_come_from_the_stage1_build(self):
         text = (ROOT / 'packages/aura/PKGBUILD').read_text()
         build = text.split('\nbuild() {\n', 1)[1].split('\n}\n', 1)[0]

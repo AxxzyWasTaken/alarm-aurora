@@ -89,8 +89,12 @@ def update_recipe(root, item, today):
     for path in recipe_files:
         text = path.read_text()
         # Comments may cite earlier commits; only assignments and data move.
-        updated = ''.join(line if line.lstrip().startswith('#') else tl.replace_commit(line, item['old'], item['new'])
-                          for line in text.splitlines(keepends=True))
+        # Stage 1 stays separately pinned and never auto-tracks Stage 2 commits.
+        updated = ''.join(
+            line if (line.lstrip().startswith('#') or (key == 'aura' and line.startswith('_stage1_commit=')))
+            else tl.replace_commit(line, item['old'], item['new'])
+            for line in text.splitlines(keepends=True)
+        )
         if updated != text:
             path.write_text(updated)
     text = pkgbuild.read_text()

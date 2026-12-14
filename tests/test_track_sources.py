@@ -66,10 +66,12 @@ class AlarmRecipeTests(unittest.TestCase):
 
     def test_aura_moves_commit_qualification_record_and_its_checksum(self):
         item = self.item('aura')
+        stage1 = self.pins['aura']['extra_sources']['aura-stage1']['commit']
         release = re.sub(r'\.r\d{8}$', '', self.field('aura', 'pkgver'))
         module.update_recipe(self.root, item, TODAY)
         directory = self.root / 'packages/aura'
         self.assertEqual(self.field('aura', '_commit'), NEW)
+        self.assertEqual(self.field('aura', '_stage1_commit'), stage1)
         self.assertEqual(self.field('aura', 'pkgver'), release + '.r20991023')
         self.assertEqual(self.field('aura', 'pkgrel'), '1')
         record = json.loads((directory / 'build-qualification.json').read_text())
