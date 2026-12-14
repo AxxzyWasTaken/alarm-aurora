@@ -201,6 +201,22 @@ class ParityTests(unittest.TestCase):
         self.assertIn('multi-user.target.wants/systemd-oomd.service', recipe)
         self.assertIn('sockets.target.wants/systemd-oomd.socket', recipe)
 
+    def test_mthp_2m_tmpfiles_dropin(self):
+        # 16 KiB Apple Silicon kernels: demote 32 MiB PMD THP to madvise,
+        # enable 2 MiB contpte mTHP unconditionally, and cap khugepaged
+        # empty-PTE collapse at 256 without touching global THP or 64 KiB mTHP.
+        directory = ROOT / 'packages' / 'aurora-system-fixes'
+        lines = [l for l in (directory / '99-aurora-mthp-2m.conf').read_text().splitlines()
+                 if l and not l.startswith('#')]
+        self.assertEqual(lines, [
+            'w- /sys/kernel/mm/transparent_hugepage/hugepages-32768kB/enabled - - - - madvise',
+            'w- /sys/kernel/mm/transparent_hugepage/hugepages-2048kB/enabled - - - - always',
+            'w- /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none - - - - 256',
+        ])
+        recipe = (directory / 'PKGBUILD').read_text()
+        self.assertIn('install -Dm644 99-aurora-mthp-2m.conf '
+                      '"$pkgdir/usr/lib/tmpfiles.d/99-aurora-mthp-2m.conf"', recipe)
+
     def test_flatpak_install_upgrade_remove_preserves_admin_settings(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

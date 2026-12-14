@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=20
+pkgrel=21
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -18,7 +18,8 @@ source=(malcontent-signal.conf malcontent-webd-update-signal.conf LICENSE 50-aft
         70-aurora-accel.rules aurora-accel.sysusers 36-aurora-accel-permissions.hook
         10-aurora-oomd.conf 10-aurora-oomd-defaults.conf
         50-aurora-user-slice-protect.conf 50-aurora-session-protect-user-service.conf
-        50-aurora-session-protect.conf)
+        50-aurora-session-protect.conf
+        99-aurora-mthp-2m.conf)
 sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '866a2b6a4d7c7408a0a3b9d33a932c548c4fedec6917d414f237f0064e7aa6f1' '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9'
             '47f566640dbb31023b46db86695608adea7782e00f49f622e50be21491455a10'
             'bfc15b89689f807c5e66bae31359c2842b28af57b73f0fde6f9396c7ad0ac54c'
@@ -42,7 +43,8 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             'a21970b2b657b04c4c78375d6ef088bcb5388a18ebefa887271dd0f44b2ae3b8'
             '9632cd3e157055d5a5a1665519a9fe9dbcee09dd8cbe8fe546cd455cf98520f5'
             '04595d9cf01be86a700206d419a2b853bff69b1adbb7f1da86ccd234fe8cf7f2'
-            'ce41b885d3a66a2c27cf73bee38f35aee92fd27b5f50279ce1aff02d5578a810')
+            'ce41b885d3a66a2c27cf73bee38f35aee92fd27b5f50279ce1aff02d5578a810'
+            '6dd1ff47f6be56252c0ae27e031e608527d10367795bf23839997eb2bc7bb194')
 
 package() {
   # Built in this repository, so not a build-time dependency.
@@ -98,6 +100,10 @@ package() {
   # Enable 802.11 power save on Apple Broadcom (brcmfmac) radios.
   install -Dm644 85-aurora-brcmfmac-powersave.conf \
     "$pkgdir/usr/lib/NetworkManager/conf.d/85-aurora-brcmfmac-powersave.conf"
+  # Apple Silicon 16 KiB page kernels: demote 32 MiB PMD THP to madvise,
+  # enable 2 MiB contpte mTHP unconditionally, and cap khugepaged empty-PTE
+  # collapse at 256 (leaving global THP and 64 KiB mTHP untouched for user4k).
+  install -Dm644 99-aurora-mthp-2m.conf "$pkgdir/usr/lib/tmpfiles.d/99-aurora-mthp-2m.conf"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   local unit
   for unit in malcontent-timerd malcontent-timer-extension-agent malcontent-webd; do
