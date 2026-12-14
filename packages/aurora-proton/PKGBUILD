@@ -1,22 +1,40 @@
-# Native GE-Proton bundle with only its ABI-matched ARM64 ntdll rebuilt.
+# Native GE-Proton bundle with ABI-matched ARM64 ntdll and matching Aurora FEX Wine libraries.
 pkgname=aurora-proton
 pkgver=11.9
-pkgrel=1
-pkgdesc='Native ARM64 Proton ntdll fix with verified first-launch GE preparation'
+pkgrel=4
+pkgdesc='Native ARM64 Proton SVE, audio, and FEX Wine fixes with verified first-launch GE preparation'
 arch=('aarch64')
 url='https://github.com/GloriousEggroll/proton-ge-custom'
-# Shipped: Wine's ntdll.so and the SVE guard (LGPL-2.1-or-later), prepare-proton.py
-# and the packaging (MIT). GE's own files are downloaded by each user, not packaged.
-license=('LGPL-2.1-or-later' 'MIT')
-depends=('glibc' 'python' 'coreutils' 'ca-certificates')
-makedepends=('autoconf' 'bison' 'flex' 'perl' 'python' 'pkgconf' 'clang' 'lld' 'llvm' 'patchelf')
-# Retain the checked ntdll bytes; inherited hardening/LTO must not alter Wine's asm ABI.
+# Shipped: Wine's ntdll.so, winepulse.so and patches (LGPL-2.1-or-later), Aurora FEX Wine
+# DLLs/Unix libraries (MIT/Apache-2.0/BSL-1.0/BSD-3-Clause/GPL-2.0-only),
+# prepare-proton.py, arm64x.py and packaging (MIT). GE's own files are downloaded by each user.
+license=('LGPL-2.1-or-later' 'MIT' 'Apache-2.0' 'BSL-1.0' 'BSD-3-Clause' 'GPL-2.0-only')
+depends=('glibc' 'libpulse' 'systemd-libs' 'alsa-lib' 'python' 'coreutils' 'ca-certificates')
+makedepends=('autoconf' 'bison' 'flex' 'perl' 'python' 'pkgconf' 'clang' 'lld' 'llvm' 'patchelf'
+             'cmake' 'ninja' 'gcc')
+# Retain the checked library bytes; inherited hardening/LTO must not alter Wine/FEX ABI.
 options=('!strip' '!debug' '!lto' '!buildflags')
 _commit=01bfbf67b35418fdd705f2be09e0bfb43eece24b
 _geversion=11-9
 _wine_commit=981e2f0b9007fd70a6e0ed6119cb18f4164e26f9
 _staging_commit=6cc805ea57132eeaf44764e9213823c9b8d0d300
+_fex_commit=83f95809e5bab652de97389456ef5e6d21c2c297
+_fex_sha256=13df684027082df804bc79c0c1c312ebcad6a0e168b6a0d0383cad734439cfc4
+_llvm_mingw_ver=20261117
+_llvm_mingw_archive="llvm-mingw-${_llvm_mingw_ver}-ucrt-ubuntu-22.04-aarch64.tar.xz"
 _revision=Aurora-Proton${_geversion}-${pkgrel}.alarm
+_fex_bundled=(
+  'cpp-optparse Sonicadvance1/cpp-optparse 9f94388a339fcbb0bc95c17768eb786c85988f6e Source/Common/cpp-optparse'
+  'drm-headers FEX-Emu/drm-headers 3e49836995c1dcb3df709440ad2f270b569c6a5f External/drm-headers'
+  'jemalloc FEX-Emu/jemalloc 8436195ad5e1bc347d9b39743af3d29abee59f06 External/jemalloc_glibc'
+  'range-v3 ericniebler/range-v3 ca1388fb9da8e69314dda222dc7b139ca84e092f External/range-v3'
+  'rpmalloc FEX-Emu/rpmalloc ed227446afce6ff505b312bae1e10a3daaeeea39 External/rpmalloc'
+  'Vulkan-Headers KhronosGroup/Vulkan-Headers ee2ec5fd83dafce291024683b50dc89219333076 External/Vulkan-Headers'
+  'vixl FEX-Emu/vixl 6561d40650885ad24fbd0aa0cdb20ccb4808d444 External/vixl'
+  'unordered_dense martinus/unordered_dense 3234af2c03549bc85656bfd3a86993bf1cd8aef1 External/unordered_dense'
+  'fmt fmtlib/fmt c07e2aa4b130b4fd359a1c6455a5201b17af01fa External/fmt'
+  'xxHash Cyan4973/xxHash e626a72bc2321cd320e953a0ccf1584cad60f363 External/xxhash'
+)
 source=(
   "GE-Proton11-9-aarch64.tar.gz::https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-9/GE-Proton11-9-aarch64.tar.gz"
   "981e2f0b9007fd70a6e0ed6119cb18f4164e26f9.tar.gz::https://github.com/ValveSoftware/wine/archive/981e2f0b9007fd70a6e0ed6119cb18f4164e26f9.tar.gz"
@@ -25,11 +43,22 @@ source=(
   e813ca5771658b00875924ab88d525322e50d39f.patch
   "vk.xml::https://raw.githubusercontent.com/KhronosGroup/Vulkan-Docs/v1.4.357/xml/vk.xml"
   "video.xml::https://raw.githubusercontent.com/KhronosGroup/Vulkan-Docs/v1.4.357/xml/video.xml"
+  "${_llvm_mingw_archive}::https://github.com/mstorsjo/llvm-mingw/releases/download/${_llvm_mingw_ver}/${_llvm_mingw_archive}"
+  "fex-${_fex_commit}.tar.gz::https://codeload.github.com/aurora-silicon/fex/tar.gz/${_fex_commit}"
+)
+for _b in "${_fex_bundled[@]}"; do
+  read -r _n _r _c _p <<<"$_b"
+  source+=("$_n-$_c.tar.gz::https://codeload.github.com/$_r/tar.gz/$_c")
+done
+source+=(
   build-ntdll.sh
+  build-fex-wine.sh
   verify-proton.py
   wine-sve-guard.patch
+  wine-pulse-cap-8ch.patch
   README.md
   prepare-proton.py
+  arm64x.py
 )
 sha256sums=(
   '948957ea8929b8a1b444c8b9278f87b7cba0006ccfee51cd551ab69555c34265'
@@ -39,33 +68,80 @@ sha256sums=(
   'dc863a602638557496bf63d56c1d9bbbfbb44936652f4ecc36f6dd19517c649f'
   '264d0d7350e37d70c82407fb430d085040fc01a9a961d43dec8c2d6ed1dfd183'
   'd018b914014c06605e367a3b929670511e6f6de2f225c405a8b5e2d912408b76'
-  '6a5fcac14170282a649df4523539a67522fa915ffe5e286f108dcaf925292a4b'
-  '138aaf422b35cb679f326c300d355ddff88f0b2c5b9fb500a59b79056b142d0e'
+  '6d9442ead9ace3b3e4c3389bfef69f93f873305e0705e6cc60978ac895320872'
+  "$_fex_sha256"
+  '68e6b500890270517d226abbc3610135de1600ddde29f44c9b68cca5e2a17f60'
+  '3d3653841f81ea5be1a15cd4b458f048c1fffbcd97fcc808454a7fbe7cf1a555'
+  '800cc0653f5bc2f0ed2cc7bb383f8eeda1ff94b2e89eaee0ccc57bd5fb002fe4'
+  '57a6fca5d60a85b84e8efecc62f0ca064e6b1f89b97b513284fe7f5bd43d49eb'
+  'f14761cc0c8976aed669475087021661f269699ef8297885b665eed4b764b087'
+  'df7a152381a7fdaf98e36de7716b8d6d6ead776764bc76d1a1aef9049d1bca89'
+  '03caa03990ee02c6d48781368332c4b9019ec2101addab3aa29eb359bb7d7653'
+  'aa68d77ef88475db710bf647017f5ccb13ceec6f55f3defa37e995b043eb990b'
+  'e0099a9035521b29523915fae2e5f1b38229df896191e4a046f7b0d55a45c7d2'
+  '34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162'
+  '5fc790f1e6ca1502a2ce41ef2693264b7e371116d77bfc1da8b27e714d06d1d0'
+  'd514445e22794261560ef0109710f08449e0a145c92843049f71079c2c1fb6d2'
+  'a79a9c39a530d95132383ec0488f5a257789299ef77546323fece000c83dfd60'
   '618d130c651d2c556c52e2ac8ef2f7215a50c3203f72cff17764553413ccd797'
-  '378d80ebb73935e21c491b1d94650671b0c719bbd88735e8813f0408b0490942'
-  '42544983c54aba9bd3e6ccf8c2989e407467b46d405b0f3d8316113ea425cb56'
+  '3427e2a3e073f2ad811a22c44875a33cc73345e7d1cbd63bc1d83b0ea56ba0fb'
+  '0cfed8abfea070c0f89bbbd7ce47a1a6ff490fdd8fa377516f8c6b9e50313670'
+  'bf17023a1d537ba43f001db3bea578ea6c2912df85050055e2b04411b0520989'
+  'aaf3f1026eba09ea96cb951c56d559b4a096745fae8f4e6fd847e4e1c38cccd9'
 )
-noextract=('GE-Proton11-9-aarch64.tar.gz' "$_wine_commit.tar.gz" 'GE-Proton11-9.tar.gz' "$_staging_commit.tar.gz")
+noextract=(
+  'GE-Proton11-9-aarch64.tar.gz'
+  "$_wine_commit.tar.gz"
+  'GE-Proton11-9.tar.gz'
+  "$_staging_commit.tar.gz"
+  "$_llvm_mingw_archive"
+  "fex-$_fex_commit.tar.gz"
+)
+for _b in "${_fex_bundled[@]}"; do
+  read -r _n _r _c _p <<<"$_b"
+  noextract+=("$_n-$_c.tar.gz")
+done
 
 prepare() {
-  mkdir -p "$srcdir/bundle"
+  rm -rf "$srcdir/bundle" "$srcdir/fex-src" "$srcdir/llvm-mingw"
+  mkdir -p "$srcdir/bundle" "$srcdir/fex-src" "$srcdir/llvm-mingw"
   tar -xf "$srcdir/GE-Proton11-9-aarch64.tar.gz" -C "$srcdir/bundle" --strip-components=1
+  tar -xf "$srcdir/fex-$_fex_commit.tar.gz" -C "$srcdir/fex-src" --strip-components=1
+  local _b _n _r _c _p
+  for _b in "${_fex_bundled[@]}"; do
+    read -r _n _r _c _p <<<"$_b"
+    mkdir -p "$srcdir/fex-src/$_p"
+    tar -xzf "$srcdir/$_n-$_c.tar.gz" --strip-components=1 -C "$srcdir/fex-src/$_p"
+  done
+  tar -xf "$srcdir/$_llvm_mingw_archive" -C "$srcdir/llvm-mingw" --strip-components=1
 }
 
 build() {
-  rm -rf "$srcdir/ntdll-build"
+  rm -rf "$srcdir/ntdll-build" "$srcdir/fex-wine-build"
   bash "$srcdir/build-ntdll.sh" "$srcdir/ntdll-build" \
     "$srcdir/$_wine_commit.tar.gz" "$srcdir/GE-Proton11-9.tar.gz" \
     "$srcdir/$_staging_commit.tar.gz" "$srcdir/e813ca5771658b00875924ab88d525322e50d39f.patch" \
-    "$srcdir/vk.xml" "$srcdir/video.xml" "$srcdir/wine-sve-guard.patch"
+    "$srcdir/vk.xml" "$srcdir/video.xml" "$srcdir/wine-sve-guard.patch" \
+    "$srcdir/wine-pulse-cap-8ch.patch"
   # Required even for makepkg --nocheck: refuse an incompatible replacement.
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/ntdll.so" \
     "$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" \
+    "$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
+
+  bash "$srcdir/build-fex-wine.sh" "$srcdir/fex-wine-build" \
+    "$srcdir/fex-src" "$_fex_commit" "$srcdir/llvm-mingw"
+  PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
+    "$srcdir/bundle/files/lib/wine" "$srcdir/fex-wine-build/install/usr/lib/wine"
 }
 
 check() {
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/ntdll.so" \
     "$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" \
+    "$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
+  PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
+    "$srcdir/bundle/files/lib/wine" "$srcdir/fex-wine-build/install/usr/lib/wine"
   test -x "$srcdir/bundle/proton"
   test -f "$srcdir/bundle/LICENSE" && test -f "$srcdir/bundle/LICENSE.OFL"
 }
@@ -73,33 +149,92 @@ check() {
 package() {
   local destination="$pkgdir/usr/share/aurora-proton/$_revision"
   local library="$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
+  local pulse_library="$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
+  local fex_wine="$srcdir/fex-wine-build/install/usr/lib/wine"
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/ntdll.so" "$library"
-  install -dm755 "$destination"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" "$pulse_library"
+  PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
+    "$srcdir/bundle/files/lib/wine" "$fex_wine"
+  install -dm755 "$destination" "$destination/fex/aarch64-unix" "$destination/fex/aarch64-windows"
   install -m755 "$library" "$destination/ntdll.so"
+  install -m755 "$pulse_library" "$destination/winepulse.so"
+  install -m755 "$fex_wine/aarch64-unix/libarm64ecfex.so" "$destination/fex/aarch64-unix/libarm64ecfex.so"
+  install -m755 "$fex_wine/aarch64-unix/libwow64fex.so" "$destination/fex/aarch64-unix/libwow64fex.so"
+  install -m755 "$fex_wine/aarch64-windows/libarm64ecfex.dll" "$destination/fex/aarch64-windows/libarm64ecfex.dll"
+  install -m755 "$fex_wine/aarch64-windows/libwow64fex.dll" "$destination/fex/aarch64-windows/libwow64fex.dll"
   install -m755 "$srcdir/prepare-proton.py" "$destination/prepare-proton.py"
-  python - "$destination" "$srcdir/GE-Proton11-9-aarch64.tar.gz" <<'PY'
+  install -m644 "$srcdir/arm64x.py" "$destination/arm64x.py"
+  python "$srcdir/verify-proton.py" --arm64x "$srcdir/bundle/files/lib/wine/aarch64-windows" "$srcdir/arm64x.json"
+  python - "$destination" "$srcdir/GE-Proton11-9-aarch64.tar.gz" "$_fex_commit" "$_llvm_mingw_archive" "${_fex_bundled[@]}" <<'PY'
 import hashlib, json, pathlib, sys
-destination, archive = map(pathlib.Path, sys.argv[1:])
+destination = pathlib.Path(sys.argv[1])
+archive = pathlib.Path(sys.argv[2])
+fex_commit = sys.argv[3]
+llvm_mingw_archive = sys.argv[4]
+fex_bundled = sys.argv[5:]
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+ntdll_sha = sha(destination / "ntdll.so")
+replacements = {
+    "files/lib/wine/aarch64-unix/ntdll.so": {"source": "ntdll.so", "sha256": ntdll_sha},
+    "files/lib/wine/aarch64-unix/winepulse.so": {
+        "source": "winepulse.so",
+        "sha256": sha(destination / "winepulse.so"),
+    },
+    "files/lib/wine/aarch64-unix/libarm64ecfex.so": {
+        "source": "fex/aarch64-unix/libarm64ecfex.so",
+        "sha256": sha(destination / "fex/aarch64-unix/libarm64ecfex.so"),
+    },
+    "files/lib/wine/aarch64-unix/libwow64fex.so": {
+        "source": "fex/aarch64-unix/libwow64fex.so",
+        "sha256": sha(destination / "fex/aarch64-unix/libwow64fex.so"),
+    },
+    "files/lib/wine/aarch64-windows/libarm64ecfex.dll": {
+        "source": "fex/aarch64-windows/libarm64ecfex.dll",
+        "sha256": sha(destination / "fex/aarch64-windows/libarm64ecfex.dll"),
+    },
+    "files/lib/wine/aarch64-windows/libwow64fex.dll": {
+        "source": "fex/aarch64-windows/libwow64fex.dll",
+        "sha256": sha(destination / "fex/aarch64-windows/libwow64fex.dll"),
+    },
+}
 manifest = {
-    "schema": 1,
+    "schema": 2,
+    "arm64x": json.loads((archive.parent / "arm64x.json").read_text()),
     "revision": destination.name,
     "ge_commit": "01bfbf67b35418fdd705f2be09e0bfb43eece24b",
     "wine_commit": "981e2f0b9007fd70a6e0ed6119cb18f4164e26f9",
     "staging_commit": "6cc805ea57132eeaf44764e9213823c9b8d0d300",
+    "fex_commit": fex_commit,
     "archive_name": "GE-Proton11-9-aarch64.tar.gz",
     "archive_root": "GE-Proton11-9-aarch64",
     "archive_url": "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-9/GE-Proton11-9-aarch64.tar.gz",
     "archive_sha256": "948957ea8929b8a1b444c8b9278f87b7cba0006ccfee51cd551ab69555c34265",
     "archive_bytes": archive.stat().st_size,
-    "ntdll_sha256": hashlib.file_digest((destination / "ntdll.so").open("rb"), "sha256").hexdigest(),
+    "ntdll_sha256": ntdll_sha,
+    "replacements": replacements,
     "original_tool": "GE-Proton11-9-aarch64",
     "tool": "Aurora-Proton11-9",
 }
-inputs = [archive.name, manifest["wine_commit"] + ".tar.gz", "GE-Proton11-9.tar.gz",
-          manifest["staging_commit"] + ".tar.gz", "e813ca5771658b00875924ab88d525322e50d39f.patch",
-          "vk.xml", "video.xml"]
-manifest["build_inputs"] = {name: hashlib.file_digest((archive.parent / name).open("rb"), "sha256").hexdigest()
-                            for name in inputs}
+inputs = [
+    archive.name,
+    manifest["wine_commit"] + ".tar.gz",
+    "GE-Proton11-9.tar.gz",
+    manifest["staging_commit"] + ".tar.gz",
+    "e813ca5771658b00875924ab88d525322e50d39f.patch",
+    "vk.xml",
+    "video.xml",
+    "wine-pulse-cap-8ch.patch",
+    llvm_mingw_archive,
+    f"fex-{fex_commit}.tar.gz",
+]
+for row in fex_bundled:
+    name, _repo, commit, _path = row.split()
+    inputs.append(f"{name}-{commit}.tar.gz")
+manifest["build_inputs"] = {name: sha(archive.parent / name) for name in inputs}
 (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 PY
   ln -s "$_revision" "$pkgdir/usr/share/aurora-proton/current"
@@ -107,6 +242,8 @@ PY
   install -m644 "$srcdir/bundle/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/GE-Proton-LICENSE"
   install -m644 "$srcdir/bundle/LICENSE.OFL" "$pkgdir/usr/share/licenses/$pkgname/GE-Proton-LICENSE.OFL"
   install -m644 "$srcdir/ntdll-build/ge/wine/COPYING.LIB" "$pkgdir/usr/share/licenses/$pkgname/LGPL-2.1"
+  install -m644 "$srcdir/fex-src/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/FEX-LICENSE"
   install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$srcdir/wine-sve-guard.patch" "$pkgdir/usr/share/doc/$pkgname/wine-sve-guard.patch"
+  install -Dm644 "$srcdir/wine-pulse-cap-8ch.patch" "$pkgdir/usr/share/doc/$pkgname/wine-pulse-cap-8ch.patch"
 }

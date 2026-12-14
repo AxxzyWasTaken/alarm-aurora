@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a writable native GE tool from a pinned archive and packaged ntdll."""
+"""Prepare a writable native GE tool from a pinned archive and packaged replacements."""
 import argparse
 import contextlib
 import fcntl
@@ -15,6 +15,8 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+
+NTDLL_TARGET = 'files/lib/wine/aarch64-unix/ntdll.so'
 
 
 def digest(path):
@@ -113,10 +115,41 @@ def managed_target(target, source):
     raise FileExistsError(f'refusing to overwrite existing compatibility tool: {target}')
 
 
+def safe_relpath(value, label):
+    if not isinstance(value, str) or not value or value.startswith('/'):
+        raise ValueError(f'invalid {label} path in packaged Proton manifest')
+    parts = PurePosixPath(value).parts
+    if not parts or any(part in ('', '.', '..') for part in parts):
+        raise ValueError(f'invalid {label} path in packaged Proton manifest')
+    return Path(*parts)
+
+
+def parse_replacements(manifest):
+    raw = manifest.get('replacements')
+    if raw is None:
+        return [(Path(NTDLL_TARGET), Path('ntdll.so'), manifest['ntdll_sha256'])]
+    if not isinstance(raw, dict) or NTDLL_TARGET not in raw:
+        raise ValueError('invalid packaged Proton manifest')
+    entries = []
+    for target_rel, record in raw.items():
+        if not isinstance(record, dict):
+            raise ValueError('invalid packaged Proton manifest')
+        target_path = safe_relpath(target_rel, 'replacement target')
+        source_path = safe_relpath(record.get('source', ''), 'replacement source')
+        expected = record.get('sha256', '')
+        if not re.fullmatch(r'[0-9a-f]{64}', expected):
+            raise ValueError('invalid replacement digest in packaged Proton manifest')
+        if target_rel == NTDLL_TARGET and expected != manifest['ntdll_sha256']:
+            raise ValueError('packaged Proton manifest ntdll digest mismatch')
+        entries.append((target_path, source_path, expected))
+    return entries
+
+
 def prepare(source, data, cache, offline=None):
     source = Path(source).resolve(strict=True)
     manifest = json.loads((source / 'manifest.json').read_text())
-    if (manifest.get('schema') != 1
+    if (manifest.get('schema') not in (1, 2)
+            or (manifest['schema'] == 2 and not isinstance(manifest.get('arm64x'), dict))
             or not re.fullmatch(r'[0-9a-f]{64}', manifest.get('archive_sha256', ''))
             or not re.fullmatch(r'[0-9a-f]{64}', manifest.get('ntdll_sha256', ''))
             or not manifest.get('archive_url', '').startswith('https://')
@@ -124,20 +157,27 @@ def prepare(source, data, cache, offline=None):
             or not re.fullmatch(r'[A-Za-z0-9_.-]+', manifest.get('archive_root', ''))
             or manifest['archive_root'] in ('.', '..')):
         raise ValueError('invalid packaged Proton manifest')
+    replacements = parse_replacements(manifest)
     root = Path(data) / 'aurora-proton'
     private_directory(root)
     target = root / source.name
     with installation_lock(root):
         if managed_target(target, source):
             return target
-        replacement = source / 'ntdll.so'
-        if digest(replacement) != manifest['ntdll_sha256']:
-            raise ValueError('packaged ntdll does not match its recorded SHA256')
+        verified_files = []
+        for target_rel, source_rel, expected_sha in replacements:
+            replacement = source / source_rel
+            if (replacement.is_symlink() or not replacement.is_file()
+                    or not replacement.resolve().is_relative_to(source)):
+                raise ValueError(f'missing packaged replacement: {source_rel}')
+            if digest(replacement) != expected_sha:
+                raise ValueError(f'packaged {source_rel.name} does not match its recorded SHA256')
+            verified_files.append((target_rel, replacement))
         archive = verified_archive(manifest, Path(cache) / 'aurora-proton', offline)
         report_progress('Preparing the writable Aurora Proton tool…')
         with tempfile.TemporaryDirectory(prefix='.install.', dir=root) as temporary:
             payload = extract(archive, Path(temporary), manifest['archive_root'])
-            required = ['proton', 'compatibilitytool.vdf', 'files/lib/wine/aarch64-unix/ntdll.so']
+            required = [Path('proton'), Path('compatibilitytool.vdf'), *[rel for rel, _ in verified_files]]
             for name in required:
                 path = payload / name
                 if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(payload):
@@ -146,7 +186,14 @@ def prepare(source, data, cache, offline=None):
                 if not path.is_symlink():
                     path.chmod(path.stat().st_mode | stat.S_IRUSR | stat.S_IWUSR
                                | (stat.S_IXUSR if path.is_dir() else 0))
-            shutil.copyfile(replacement, payload / required[2])
+            for target_rel, replacement in verified_files:
+                shutil.copyfile(replacement, payload / target_rel)
+            if manifest['schema'] == 2:
+                import arm64x
+                windows = payload.resolve() / 'files/lib/wine/aarch64-windows'
+                if windows.resolve() != windows:
+                    raise ValueError('invalid GE Windows DLL directory')
+                arm64x.install(windows, manifest['arm64x'])
             compatibility = payload / 'compatibilitytool.vdf'
             text = compatibility.read_text()
             if manifest['original_tool'] not in text:

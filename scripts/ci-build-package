@@ -43,6 +43,11 @@ chroot "$container" /bin/bash -euo pipefail -c '
   cp -a "/src/packages/$1/." /tmp/package-build/
   chown -R builder:builder /tmp/package-build
   cd /tmp/package-build
+  # Import bundled upstream signing keys into the disposable builder keyring.
+  # makepkg verifies the source against the specified validpgpkeys.
+  if [[ -d keys/pgp ]]; then
+    runuser -u builder -- gpg --batch --import keys/pgp/*.asc
+  fi
   runuser -u builder -- makepkg --syncdeps --noconfirm
   mkdir -p /src/out/packages
   for archive in ./*.pkg.tar.*; do
