@@ -84,7 +84,9 @@ endian = 'little'
 EOF
   meson setup b32 "${common[@]}" "${drivers[@]}" --libdir=lib32 --cross-file i686.cross
   ninja -C b32 -j"${OMARCHY_BUILD_JOBS:-10}"
-  DESTDIR="$srcdir/layer" meson install -C b64 --no-rebuild
+  # Both guest architectures install into the same fresh layer.
+  rm -rf -- "${srcdir:?}/layer" || return 1
+  DESTDIR="$srcdir/layer" meson install -C b64 --no-rebuild || return 1
   DESTDIR="$srcdir/layer" meson install -C b32 --no-rebuild
 }
 

@@ -81,6 +81,8 @@ build() {
     -Dgallium-rusticl=false -Dllvm=disabled -Ddraw-use-llvm=false -Dspirv-tools=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
     -Dbuild-tests=true
   meson compile -C build -j "${OMARCHY_BUILD_JOBS:-10}"
+  # Meson leaves files from older installs behind when a driver is renamed.
+  rm -rf -- "${srcdir:?}/mesa-stage" || return 1
   DESTDIR="$srcdir/mesa-stage" meson install -C build --no-rebuild
 }
 check() {
@@ -140,12 +142,13 @@ package_vulkan-aurora() {
   replaces=('vulkan-asahi-aurora')
   install -d "$pkgdir/usr/lib" "$pkgdir/usr/share/vulkan/icd.d"
   # The Borealis driver is libvulkan_aurora.so once Mesa renames it, libvulkan_asahi.so before.
-  local borealis=aurora
+  local borealis=aurora drv icd
   [[ -e $srcdir/mesa-stage/usr/lib/libvulkan_aurora.so ]] || borealis=asahi
   for drv in $borealis radeon intel intel_hasvk nouveau; do
-    install -Dm755 "$srcdir/mesa-stage/usr/lib/libvulkan_${drv}.so" "$pkgdir/usr/lib/libvulkan_${drv}.so"
+    icd="usr/share/vulkan/icd.d/${drv}_icd.$CARCH.json"
+    install -Dm755 "$srcdir/mesa-stage/usr/lib/libvulkan_${drv}.so" "$pkgdir/usr/lib/libvulkan_${drv}.so" || return 1
+    install -Dm644 "$srcdir/mesa-stage/$icd" "$pkgdir/$icd" || return 1
   done
-  cp -a "$srcdir"/mesa-stage/usr/share/vulkan/icd.d/*.json "$pkgdir/usr/share/vulkan/icd.d/" 
 }
 
 # ALARM extra ships opencl-mesa, formerly opencl-rusticl-mesa.
