@@ -18,6 +18,19 @@ NEW = 'c' * 40
 TODAY = datetime.date(2099, 10, 23)
 
 
+class PairedSourceTests(unittest.TestCase):
+    def test_aura_update_preserves_identical_stage1_source(self):
+        source = {'commit': 'a' * 40, 'sha256': 'b' * 64}
+        nested = {'extra_sources': {'aura-stage1': source}}
+        for pair in ({**source, **nested}, {**nested, **source}):
+            text = json.dumps({'aura': pair}, indent=2) + '\n'
+            pins = json.loads(text)
+            pins['aura'].update(commit='c' * 40, sha256='d' * 64)
+            updated = module.tl.edit_pins_text(text, pins)
+            self.assertEqual(updated, json.dumps(pins, indent=2) + '\n')
+            self.assertEqual(json.loads(updated)['aura']['extra_sources']['aura-stage1'], source)
+
+
 class AlarmRecipeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -53,10 +66,12 @@ class AlarmRecipeTests(unittest.TestCase):
 
     def test_aura_moves_commit_qualification_record_and_its_checksum(self):
         item = self.item('aura')
+        stage1 = self.pins['aura']['extra_sources']['aura-stage1']['commit']
         release = re.sub(r'\.r\d{8}$', '', self.field('aura', 'pkgver'))
         module.update_recipe(self.root, item, TODAY)
         directory = self.root / 'packages/aura'
         self.assertEqual(self.field('aura', '_commit'), NEW)
+        self.assertEqual(self.field('aura', '_stage1_commit'), stage1)
         self.assertEqual(self.field('aura', 'pkgver'), release + '.r20991023')
         self.assertEqual(self.field('aura', 'pkgrel'), '1')
         record = json.loads((directory / 'build-qualification.json').read_text())
