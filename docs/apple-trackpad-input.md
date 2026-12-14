@@ -4,9 +4,11 @@ The [Aurora kernel driver](https://github.com/aurora-silicon/linux/pull/6060) re
 
 ## How pad geometry affects a landing
 
-On internal Apple pads, libinput measures each position in millimetres from the pad's minimum coordinates. It assumes the pad is centered under the keyboard. The central span stays 95 mm wide (five nominal key pitches) as the pad gets wider. Broad, light contacts outside that span or within 10 mm of an edge receive extra scrutiny. These distances are provisional. A narrow finger can point anywhere.
+On internal Apple pads, libinput measures each position in millimetres from the pad's minimum coordinates. It assumes the pad is centered under the keyboard. The central span stays 95 mm wide (five nominal key pitches) as the pad gets wider. Broad, light contacts outside that span or within 10 mm of an edge receive extra scrutiny. These distances are provisional. Position alone cannot suppress a finger. A finger with a wide tool reading can be delayed even when its contact patch is small.
 
 A landing may wait up to 32 ms of incoming reports for a palm label. A directed stroke, nearby active finger or button press can bypass the wait. During typing, a wide tool that starts light in the hand zone waits for typing to stop before a fresh stroke can resume pointing. A confirmed palm stays suppressed through lift. Turning off disable-while-typing disables the typing guard.
+
+The position ranges must describe the active surface. Trackpad26 currently advertises a fixed 160 × 100 mm range. If the real pad is smaller, the edge bands can fall partly outside it.
 
 The soft width and touch checks use independent size resolutions where available (10.2 mm tool and 13.6 mm touch). Identical metric tool and touch samples count only as touch size. An axis without units retains its raw limit (2040 tool or 1360 touch). Pad width and position resolution alone do not tell us the scale of the contact.
 

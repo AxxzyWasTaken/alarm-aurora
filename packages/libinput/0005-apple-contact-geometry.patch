@@ -208,10 +208,42 @@
  
 --- a/test/test-touchpad.c
 +++ b/test/test-touchpad.c
-@@ -5679,6 +5679,88 @@
+@@ -5679,6 +5679,120 @@
  {
  	return apple_test_pad(BUS_SPI, force, 0);
  }
++
++START_TEST(touchpad_apple_mirrored_width)
++{
++	struct litest_device *pad = apple_test_pad(BUS_HOST, true, 100);
++	struct libinput *li = pad->libinput;
++	struct litest_device *kbd = dwt_init_paired_keyboard(li, pad);
++
++	litest_drain_events(li);
++	litest_keyboard_key(kbd, KEY_A, true);
++	litest_assert_only_typed_events(li, LIBINPUT_EVENT_KEYBOARD_KEY);
++
++	/* A mirrored 12 mm touch is below the broad touch limit. It
++	 * must not be treated as an independent 12 mm approach tool. */
++	for (int i = 0; i <= 12; i++) {
++		litest_push_event_frame(pad);
++		if (!i)
++			litest_touch_down(pad, 0, 18, 60);
++		else
++			litest_touch_move(pad, 0, 18 + i, 60);
++		litest_event(pad, EV_ABS, ABS_MT_TOUCH_MAJOR, 1200 + i);
++		litest_event(pad, EV_ABS, ABS_MT_WIDTH_MAJOR, 1200 + i);
++		litest_pop_event_frame(pad);
++		litest_dispatch(li);
++	}
++	litest_assert_only_typed_events(li, LIBINPUT_EVENT_POINTER_MOTION);
++	litest_touch_up(pad, 0);
++	litest_keyboard_key(kbd, KEY_A, false);
++	litest_assert_only_typed_events(li, LIBINPUT_EVENT_KEYBOARD_KEY);
++	litest_device_destroy(kbd);
++	litest_device_destroy(pad);
++}
++END_TEST
 +
 +START_TEST(touchpad_apple_hand_zone_metric)
 +{
@@ -297,10 +329,11 @@
  
  START_TEST(touchpad_apple_wide_tool)
  {
-@@ -8770,6 +8852,8 @@
+@@ -8770,6 +8884,9 @@
  	litest_add(touchpad_dwtp_config_default_timeout, LITEST_TOUCHPAD, LITEST_ANY);
  	litest_add(touchpad_dwtp_config_default_on, LITEST_TOUCHPAD, LITEST_ANY);
  	litest_add(touchpad_dwtp_config_default_off, LITEST_ANY, LITEST_TOUCHPAD);
++	litest_add_no_device(touchpad_apple_mirrored_width);
 +	litest_add_no_device(touchpad_apple_hand_zone_metric);
 +	litest_add_no_device(touchpad_apple_hand_zone);
  	litest_add_no_device(touchpad_apple_wide_tool);
