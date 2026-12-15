@@ -11,11 +11,22 @@
 #
 # EGL and Vulkan use merged manifests. For DRI, try the extension first,
 # then the merged directory for branches without Aurora Mesa.
+# Overrides cannot be per architecture, so each variable lists the aarch64 and
+# the x86_64 files: a sandbox only has its own architecture's GL directory,
+# and the loaders skip the other one's files.
 set -u
 repo=${AURORA_FLATPAK_GL_REPO:-/usr/share/aurora-flatpak-gl/repo}
 remote=aurora-gl
 id=org.freedesktop.Platform.GL.aurora
-gl=/usr/lib/aarch64-linux-gnu/GL
+# The x86_64 extension trees, and the FEX bundle each of them carries as
+# files/fex: Flatpak mounts it at the path where fex-emu installs it, so the
+# loader and RPATH of the FEX that binfmt_misc starts resolve in the sandbox.
+x86_trees=/usr/share/aurora-flatpak-gl/x86_64
+fex=/usr/lib/x86_64-linux-gnu/GL/aurora/fex
+x86_repo=/var/lib/aurora-flatpak-gl/repo
+x86_remote=aurora-gl-x86_64
+a64=/usr/lib/aarch64-linux-gnu/GL
+x64=/usr/lib/x86_64-linux-gnu/GL
 overrides=${AURORA_FLATPAK_GL_OVERRIDES:-/var/lib/flatpak/overrides/global}
 # Mesa renames asahi_icd.aarch64.json to aurora_icd.aarch64.json. When
 # GL.aurora ships aurora_icd.aarch64.json it also installs a non-ICD JSON
@@ -25,21 +36,40 @@ overrides=${AURORA_FLATPAK_GL_OVERRIDES:-/var/lib/flatpak/overrides/global}
 # across GL.aurora + GL.default, FLATPAK_GL_DRIVERS=aurora, un-updated branches
 # during an interrupted upgrade, and older GL.default-only runtimes (24.08).
 vk_line() {
-  echo "VK_DRIVER_FILES=$gl/vulkan/icd.d/$1:$gl/vulkan/icd.d/lvp_icd.aarch64.json"
+  echo "VK_DRIVER_FILES=$a64/vulkan/icd.d/$1:$a64/vulkan/icd.d/lvp_icd.aarch64.json"
 }
-env_vk_new="VK_DRIVER_FILES=$gl/vulkan/icd.d/aurora_icd.aarch64.json:$gl/vulkan/icd.d/asahi_icd.aarch64.json:$gl/vulkan/icd.d/lvp_icd.aarch64.json"
+env_vk_new="VK_DRIVER_FILES=$a64/vulkan/icd.d/aurora_icd.aarch64.json:$a64/vulkan/icd.d/asahi_icd.aarch64.json:$a64/vulkan/icd.d/lvp_icd.aarch64.json"
 env_vk_new_unmasked=$(vk_line aurora_icd.aarch64.json)
 env_vk_old=$(vk_line asahi_icd.aarch64.json)
-env_egl="__EGL_VENDOR_LIBRARY_FILENAMES=$gl/glvnd/egl_vendor.d/50_mesa.json"
+x86_icds_new="$x64/vulkan/icd.d/aurora_icd.x86_64.json:$x64/vulkan/icd.d/asahi_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
+x86_icds_new_unmasked="$x64/vulkan/icd.d/aurora_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
+x86_icds_old="$x64/vulkan/icd.d/asahi_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
+egl_native="__EGL_VENDOR_LIBRARY_FILENAMES=$a64/glvnd/egl_vendor.d/50_mesa.json"
 # Flatpak searches /app/lib before runtime extensions in ld.so.cache.
 # Prefer only Mesa's driver libraries, not the SDK's LLVM or unrelated DSOs.
-env_ld="LD_LIBRARY_PATH=$gl/aurora/lib/mesa:/app/lib"
-old_dri="LIBGL_DRIVERS_PATH=$gl/lib/dri"
-env_dri="LIBGL_DRIVERS_PATH=$gl/aurora/lib/dri:$gl/lib/dri"
+env_ld="LD_LIBRARY_PATH=$a64/aurora/lib/mesa:/app/lib"
+dri_old_native="LIBGL_DRIVERS_PATH=$a64/lib/dri"
+dri_old_both="$dri_old_native:$x64/lib/dri"
+dri_native="LIBGL_DRIVERS_PATH=$a64/aurora/lib/dri:$a64/lib/dri"
+egl_both="$egl_native:$x64/glvnd/egl_vendor.d/50_mesa.json"
+dri_both="$dri_native:$x64/lib/dri"
+env_thunks="FEX_THUNKGUESTLIBS=$x64/aurora/fex/GuestThunks"
+managed_vk=("$env_vk_new" "$env_vk_new_unmasked" "$env_vk_old"
+            "$env_vk_new:$x86_icds_new" "$env_vk_new_unmasked:$x86_icds_new" "$env_vk_old:$x86_icds_new"
+            "$env_vk_new:$x86_icds_new_unmasked" "$env_vk_new_unmasked:$x86_icds_new_unmasked" "$env_vk_old:$x86_icds_new_unmasked"
+            "$env_vk_new:$x86_icds_old" "$env_vk_new_unmasked:$x86_icds_old" "$env_vk_old:$x86_icds_old")
 
 repo_refs() {
   local d=$repo/refs/heads/runtime/$id/aarch64
   [ -d "$d" ] && ls -1 "$d" | sort | sed "s|^|runtime/$id/aarch64/|"
+}
+
+x86_branches() {
+  [ -d "$x86_trees" ] || return 0
+  local d
+  for d in "$x86_trees"/*/; do
+    [ -f "$d/metadata" ] && basename "$d"
+  done | sort
 }
 
 installed_refs() {
@@ -63,12 +93,12 @@ is_shadow_mask_manifest() {
     grep -q '{' "$1" && grep -q '}' "$1"
 }
 
-# The VK_DRIVER_FILES line for the Mesa ICD the installed extensions ship.
-installed_vk_line() {
-  local refs ref location icd_dir aurora asahi
+# The Vulkan ICD manifest layout the installed extensions ship for an arch.
+installed_arch_icd_mode() {
+  local arch=$1 refs ref location icd_dir aurora asahi
   local has_masked=0 has_unmasked=0 has_old=0
   refs=$(installed_refs) || return 1
-  [ -n "$refs" ] || return 1
+  refs=$(grep "^runtime/$id/$arch/" <<< "$refs") || return 1
   for ref in $refs; do
     location=$(flatpak info --system --show-location "$ref") || {
       echo "aurora-flatpak-gl: failed to locate installed runtime $ref" >&2
@@ -79,8 +109,8 @@ installed_vk_line() {
       return 1
     }
     icd_dir=$location/files/vulkan/icd.d
-    aurora=$icd_dir/aurora_icd.aarch64.json
-    asahi=$icd_dir/asahi_icd.aarch64.json
+    aurora=$icd_dir/aurora_icd.$arch.json
+    asahi=$icd_dir/asahi_icd.$arch.json
     if is_real_icd_manifest "$aurora" && is_shadow_mask_manifest "$asahi"; then
       has_masked=1
     elif is_real_icd_manifest "$aurora" && [ ! -e "$asahi" ]; then
@@ -93,15 +123,36 @@ installed_vk_line() {
     fi
   done
   if [ "$has_masked" -eq 1 ] && [ "$has_unmasked" -eq 0 ]; then
-    echo "$env_vk_new"
+    echo masked
   elif [ "$has_old" -eq 1 ] && [ "$has_masked" -eq 0 ] && [ "$has_unmasked" -eq 0 ]; then
-    echo "$env_vk_old"
+    echo old
   elif [ "$has_unmasked" -eq 1 ] && [ "$has_masked" -eq 0 ] && [ "$has_old" -eq 0 ]; then
-    echo "$env_vk_new_unmasked"
+    echo unmasked
   else
     echo "aurora-flatpak-gl: incompatible unmasked/legacy GL.aurora branches installed" >&2
     return 1
   fi
+}
+
+# The VK_DRIVER_FILES line for the Mesa ICD the installed extensions ship.
+installed_vk_line() {
+  local mode
+  mode=$(installed_arch_icd_mode aarch64) || return 1
+  case $mode in
+    masked) echo "$env_vk_new" ;;
+    old) echo "$env_vk_old" ;;
+    unmasked) echo "$env_vk_new_unmasked" ;;
+  esac
+}
+
+installed_x86_icds() {
+  local mode
+  mode=$(installed_arch_icd_mode x86_64) || return 1
+  case $mode in
+    masked) echo "$x86_icds_new" ;;
+    old) echo "$x86_icds_old" ;;
+    unmasked) echo "$x86_icds_new_unmasked" ;;
+  esac
 }
 
 remote_names() {
@@ -111,31 +162,99 @@ remote_names() {
   }
 }
 
+# Add the remote, or point it at the repository if it exists. The caller
+# passes the names it has already listed, so a failed query is not "absent".
+add_remote() {
+  local name=$1 url=$2 title=$3 remotes=$4
+  if grep -qxF "$name" <<< "$remotes"; then
+    flatpak remote-modify --system --url="$url" "$name"
+  else
+    flatpak remote-add --system --no-gpg-verify --no-enumerate --no-use-for-deps \
+      --title="$title" "$name" "$url"
+  fi
+}
+
+install_ref() {
+  flatpak install --system --noninteractive -y --or-update "$1" "$2" || return 1
+  # Unpinned, "flatpak uninstall --unused" would remove it.
+  flatpak pin --system "$2" >/dev/null || return 1
+}
+
+# Export the x86_64 trees with this host's FEX bundle and guest vDSO thunk into
+# a local repository and install them. Run again when fex-emu or the trees
+# change (the package's pacman hook does).
+enable_x86() {
+  local remotes=$1 branches=$2
+  if [ ! -x "$fex/FEX" ] || [ ! -f "$fex/GuestThunks/libVDSO-guest.so" ]; then
+    echo "aurora-flatpak-gl: no complete FEX bundle at $fex; the x86_64 GL extension needs fex-emu" >&2
+    return 1
+  fi
+  local rc=0 branch work
+  # flatpak build-export creates the repository; it must not exist empty.
+  install -d -m755 "${x86_repo%/*}" || return 1
+  for branch in $branches; do
+    work=$(mktemp -d "${TMPDIR:-/var/tmp}/aurora-flatpak-gl.XXXXXX") || return 1
+    if cp -a "$x86_trees/$branch/." "$work/" && cp -a "$fex" "$work/files/fex" &&
+       flatpak build-export --runtime --files=files --arch=x86_64 \
+         --subject="Aurora Mesa $(cat "$work/files/.aurora-mesa-commit") and fex-emu's FEX for $branch" \
+         "$x86_repo" "$work" "$branch"; then
+      :
+    else
+      rc=1
+    fi
+    rm -rf "$work"
+  done
+  flatpak build-update-repo "$x86_repo" || rc=1
+  add_remote "$x86_remote" "file://$x86_repo" "Aurora Mesa x86_64 (local)" "$remotes" || return 1
+  for branch in $branches; do
+    install_ref "$x86_remote" "runtime/$id/x86_64/$branch" || rc=1
+  done
+  return $rc
+}
+
 enable() {
   [ -d "$repo/objects" ] || { echo "aurora-flatpak-gl: no repository at $repo" >&2; return 1; }
   local remotes
   remotes=$(remote_names) || return 1
-  if grep -qxF "$remote" <<< "$remotes"; then
-    flatpak remote-modify --system --url="file://$repo" "$remote" || return 1
-  else
-    flatpak remote-add --system --no-gpg-verify --no-enumerate --no-use-for-deps \
-      --title="Aurora Mesa (local)" "$remote" "file://$repo" || return 1
-  fi
+  add_remote "$remote" "file://$repo" "Aurora Mesa (local)" "$remotes" || return 1
   local rc=0 ref
   for ref in $(repo_refs); do
-    flatpak install --system --noninteractive -y --or-update "$remote" "$ref" || rc=1
-    # Unpinned, "flatpak uninstall --unused" would remove it.
-    flatpak pin --system "$ref" >/dev/null || rc=1
+    install_ref "$remote" "$ref" || rc=1
   done
-  local line key env_vk
+  local line key env_vk env_x86_vk= env_egl=$egl_native env_dri=$dri_native
+  local lines=() branches
+  branches=$(x86_branches)
+  if [ -n "$branches" ]; then
+    if ! enable_x86 "$remotes" "$branches" || ! env_x86_vk=$(installed_x86_icds); then
+      # Keep the native paths and drop any packaged thunk left by a prior enable.
+      branches=
+      env_x86_vk=
+      rc=1
+      if [ -f "$overrides" ] && grep -qxF "$env_thunks" "$overrides"; then
+        remove_overrides "$env_thunks" || return 1
+      fi
+    fi
+  fi
   if env_vk=$(installed_vk_line); then
-    for line in "$env_vk" "$env_egl" "$env_dri" "$env_ld"; do
+    if [ -n "$branches" ]; then
+      env_vk="$env_vk:$env_x86_vk"
+      env_egl=$egl_both
+      env_dri=$dri_both
+      lines+=("$env_thunks")
+    fi
+    for line in "$env_vk" "$env_egl" "$env_dri" "$env_ld" "${lines[@]}"; do
       key=${line%%=*}
-      # Upgrade only known package values. Leave administrator choices alone.
-      if [ -f "$overrides" ] && grep "^$key=" "$overrides" |
-         grep -qvxF -e "$env_vk_new" -e "$env_vk_new_unmasked" -e "$env_vk_old" -e "$old_dri"; then
+      # Only replace exact values written by this package. An administrator's
+      # setting for the same key wins even if a packaged line is also present.
+      local managed=() value
+      for value in "${managed_vk[@]}" "$egl_native" "$egl_both" "$dri_old_native" "$dri_old_both" "$dri_native" "$dri_both" "$env_ld" "$env_thunks"; do
+        [ "${value%%=*}" != "$key" ] || managed+=(-e "$value")
+      done
+      if [ -f "$overrides" ] && grep -q "^$key=" "$overrides" &&
+         grep "^$key=" "$overrides" | grep -qvxF "${managed[@]}"; then
         continue
       fi
+      # Flatpak replaces the existing value for each environment key.
       flatpak override --system --env="$line" || rc=1
     done
   else
@@ -144,9 +263,11 @@ enable() {
   return $rc
 }
 
+# Remove exactly the given lines from the overrides file.
 remove_overrides() {
   [ -f "$overrides" ] || return 0
-  local tmp output_fd filter_rc=0 content_rc
+  local tmp output_fd filter_rc=0 content_rc pat pats=()
+  for pat in "$@"; do pats+=(-e "$pat"); done
   # Work beside the target so replacement is a rename, never a partial copy.
   # mktemp owns a unique file; an unrelated overrides.tmp must stay untouched.
   tmp=$(mktemp -- "$overrides.XXXXXX") || {
@@ -156,7 +277,7 @@ remove_overrides() {
   # Check the redirection separately: a shell open failure can also return 1,
   # whereas grep returning 1 means the filter validly selected no lines.
   if exec {output_fd}>"$tmp"; then
-    grep -vxF -e "$env_vk_new" -e "$env_vk_new_unmasked" -e "$env_vk_old" -e "$env_egl" -e "$env_dri" -e "$old_dri" -e "$env_ld" "$overrides" >&"$output_fd" || filter_rc=$?
+    grep -vxF "${pats[@]}" "$overrides" >&"$output_fd" || filter_rc=$?
     exec {output_fd}>&- || filter_rc=2
   else
     filter_rc=2
@@ -200,19 +321,22 @@ remove_overrides() {
 }
 
 disable() {
-  local refs remotes ref rc=0
+  local refs remotes ref name rc=0
   # Query both before changing anything: failure is not an empty installation.
   refs=$(installed_refs) || return 1
   remotes=$(remote_names) || return 1
-  remove_overrides || return 1
+  remove_overrides "${managed_vk[@]}" "$egl_native" "$egl_both" "$dri_old_native" "$dri_old_both" "$dri_native" "$dri_both" "$env_ld" "$env_thunks" || return 1
   for ref in $refs; do
     # A ref that was never pinned has no pattern to remove; that is fine.
     flatpak pin --system --remove "$ref" >/dev/null 2>&1 || true
     flatpak uninstall --system --noninteractive -y "$ref" || rc=1
   done
-  if grep -qxF "$remote" <<< "$remotes"; then
-    flatpak remote-delete --system --force "$remote" || rc=1
-  fi
+  for name in "$remote" "$x86_remote"; do
+    if grep -qxF "$name" <<< "$remotes"; then
+      flatpak remote-delete --system --force "$name" || rc=1
+    fi
+  done
+  rm -rf "$x86_repo" || rc=1
   return $rc
 }
 
@@ -220,6 +344,8 @@ status() {
   local refs
   refs=$(installed_refs) || return 1
   echo "repository branches:"; repo_refs | sed 's/^/  /'
+  echo "x86_64 trees:"; x86_branches | sed 's/^/  /'
+  echo "FEX bundle: $( [ -x "$fex/FEX" ] && [ -f "$fex/GuestThunks/libVDSO-guest.so" ] && echo "$fex" || echo none)"
   echo "installed:"; printf '%s\n' "$refs" | sed 's/^/  /'
   echo "system override ($overrides):"; [ -f "$overrides" ] && sed 's/^/  /' "$overrides"
   echo "FLATPAK_GL_DRIVERS=${FLATPAK_GL_DRIVERS-}"
