@@ -6,7 +6,7 @@
 
 _auroraver=7.3.0
 _aurorarel=1
-pkgrel=65
+pkgrel=67
 
 # Immutable pin on aurora-silicon/linux main. Every bump is a
 # PR that moves _commit; its cold-boot qualification is recorded in
@@ -66,7 +66,7 @@ sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
             'cacf5107f77206d1a50371df435563cea50ef7016bd73e7b435eb3c84c6c0963'
             'a0a3b04e699d24a2852bd29aea876b51a92a1b4600c6ce05859979ffc66198ce'
             '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
-            'd169dcadba29e5d97bbbf2fc050daa884e0622a67d91bfe7078249d3694346fc'
+            'd285db8cde00e438d0341be59e5f92984beb6c4980c9d202a58f87803d430220'
             '26293576b6b9091cc8a725a85326b945f32fc87127878c8704d2f3927d58bd69'
             '85455ba75cdbb6ffbe90871154100f1d2bc271ec18071b5b98acf5bc7b1ec6b6'
             '4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865')
@@ -92,6 +92,28 @@ _check_kernelrelease() {
   [[ $1 == *-ARCH ]] || {
     echo "Kernel release must end in -ARCH for boot-bundle DTB discovery: $1" >&2
     return 1
+  }
+}
+
+# IMA initializes before a module can supply the guest's MMIO TIS
+# driver. EFI Secure Boot selects the policy that measures module loads.
+# The secure UKI sets kernel.kexec_load_disabled through proc sysctl
+# and requests translated DMA. The shared fragment checks DART and lockdown.
+_check_attestation_config() {
+  local option
+  local required=(
+    EFI EFI_STUB PROC_FS SYSCTL IOMMU_DMA
+    TCG_TPM TCG_TIS SECURITYFS MODULE_SIG MODULE_SIG_ALL KEXEC_SIG
+    IMA IMA_ARCH_POLICY IMA_SECURE_AND_OR_TRUSTED_BOOT IMA_NG_TEMPLATE
+    IMA_DEFAULT_HASH_SHA256 IMA_READ_POLICY
+  )
+  for option in "${required[@]}"; do
+    grep -qx "CONFIG_${option}=y" "$1" || {
+      echo "linux-aurora requires built-in CONFIG_${option}" >&2; return 1;
+    }
+  done
+  grep -qx 'CONFIG_IMA_MEASURE_PCR_IDX=10' "$1" || {
+    echo "linux-aurora requires IMA measurements in PCR 10" >&2; return 1;
   }
 }
 
@@ -153,6 +175,7 @@ prepare() {
       echo "linux-aurora requires CONFIG_${option} (y or m)" >&2; return 1;
     }
   done
+  _check_attestation_config build/base/.config || return 1
   # Apple N1 radios (T6050 and the J813/J873 transport): a pin whose source
   # defines their drivers must build them, or those Macs ship with no Wi-Fi or
   # Bluetooth. This catches a shared fragment that omits them.

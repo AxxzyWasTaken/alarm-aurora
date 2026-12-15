@@ -1,5 +1,7 @@
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +32,39 @@ class KernelConfigTests(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertIn(config.get('CONFIG_' + option, 'n'), ('y', 'm'))
         self.assertEqual(config.get('CONFIG_RUST'), 'y')
+
+    def test_attestation_and_secure_uki_require_builtins(self):
+        recipe = KERNEL / 'PKGBUILD'
+        self.assertIn('_check_attestation_config build/base/.config || return 1', recipe.read_text())
+        config = (KERNEL / 'config').read_text()
+
+        def check(path):
+            return subprocess.run(
+                ['bash', '-c', 'source "$1" && _check_attestation_config "$2"',
+                 'check', str(recipe), str(path)],
+                capture_output=True, text=True, timeout=10)
+
+        result = check(KERNEL / 'config')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            resolved = Path(directory) / 'config'
+            for option in ('EFI', 'EFI_STUB', 'PROC_FS', 'SYSCTL', 'IOMMU_DMA',
+                           'TCG_TPM', 'TCG_TIS', 'SECURITYFS', 'MODULE_SIG',
+                           'MODULE_SIG_ALL', 'KEXEC_SIG', 'IMA', 'IMA_ARCH_POLICY',
+                           'IMA_SECURE_AND_OR_TRUSTED_BOOT', 'IMA_NG_TEMPLATE',
+                           'IMA_DEFAULT_HASH_SHA256', 'IMA_READ_POLICY'):
+                with self.subTest(option=option):
+                    name = 'CONFIG_' + option
+                    self.assertIn(name + '=y\n', config)
+                    resolved.write_text(config.replace(name + '=y\n', name + '=m\n'))
+                    result = check(resolved)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(name, result.stderr)
+            resolved.write_text(config.replace('CONFIG_IMA_MEASURE_PCR_IDX=10\n',
+                                               'CONFIG_IMA_MEASURE_PCR_IDX=11\n'))
+            result = check(resolved)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('PCR 10', result.stderr)
 
     def test_hardware_has_one_source(self):
         recipe = (KERNEL / 'PKGBUILD').read_text()
