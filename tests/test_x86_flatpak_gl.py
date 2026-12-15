@@ -430,7 +430,11 @@ class ExportWrapperTests(unittest.TestCase):
         self.assertEqual(again, '')
         recipe = (GL / 'PKGBUILD').read_text()
         self.assertIn('"$pkgdir/usr/lib/systemd/system/paths.target.wants/aurora-flatpak-x86-exports.path"', recipe)
-        self.assertIn('"aurora-flatpak-gl-x86_64=$epoch:$pkgver-$pkgrel"', recipe)
+        # Optional: the x86_64 extension is built on x86_64 and pulls in fex-emu, and aarch64 apps need neither.
+        self.assertIn("optdepends+=('aurora-flatpak-gl-x86_64: ", recipe)
+        self.assertIn("'aurora-userpages: ", recipe)
+        self.assertNotRegex(recipe, r'(?m)^\s*depends\+?=\(.*aurora-flatpak-gl-x86_64')
+        self.assertNotRegex(recipe, r"(?m)^\s*depends\+?=\(.*'aurora-userpages'")
 
 
 if __name__ == '__main__':

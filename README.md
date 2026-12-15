@@ -57,3 +57,9 @@ Explicit user settings and unsets take precedence. The service removes
 only unchanged values it added when the user manager stops. After an
 upgrade, start a fresh login session and restart apps. To opt out of the
 user defaults, run `systemctl --user mask --now aurora-flatpak-gl-user.service`.
+
+GL for x86_64 Flatpak apps, which run under FEX, comes from the optional
+`aurora-flatpak-gl-x86_64` package. It is built on x86_64 and needs
+`fex-emu`; install it together with `aurora-userpages` only where x86_64
+apps are wanted. Without it, `aurora-flatpak-gl` sets up the aarch64
+extension alone.
