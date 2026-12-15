@@ -11,6 +11,9 @@ build() {
   add_file /usr/lib/firmware/regulatory.db.p7s
   add_module 'mt7932_bt_pcie?'
   add_module dockchannel-hid
+  # Loaded after extraction (aurora-peripheral-firmware); optional for a kernel
+  # that still builds it in.
+  add_module 'xhci-pci?'
   add_module vfat
   add_file /usr/lib/modprobe.d/aurora-firmware-order.conf
   for binary in bash mount umount mkdir tr cpio grep find modprobe udevadm cp rm sha256sum; do

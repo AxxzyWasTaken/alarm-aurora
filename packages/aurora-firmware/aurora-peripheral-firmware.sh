@@ -107,13 +107,21 @@ fi
 # Bluetooth is deliberately admitted later by its existing gated PCI service,
 # after root firmware extraction. It is not necessary to unlock the root disk.
 
-# xhci-pci is built in, so it probes the Mac Studio's and Mac mini's ASMedia
-# controller (back USB-A, front USB-C) long before this handoff. After a warm
-# reboot the chip still runs the firmware it was given; after a cold boot it
-# runs its ROM, the probe fails for lack of asmedia/asm2214a-apple.bin, and
-# nothing retries it. Probe a controller that has no driver once that file
-# is reachable; one that is already bound is left alone.
-if has_firmware asmedia/asm2214a-apple.bin; then
+# xhci-pci requests asmedia/asm2214a-apple.bin while it probes the ASMedia
+# controller behind the Mac Studio's and Mac mini's back USB-A and front USB-C
+# ports; after a cold boot that chip runs its ROM until it gets the file. Its
+# autoload is held back (aurora-firmware-order.conf), so load it here, once
+# the firmware is reachable, and every PCI xHCI probes once. A Mac without the
+# file probes the same way it would have at autoload.
+"$modprobe_command" xhci-pci
+
+# LEGACY-BUILTIN-XHCI(2027-03-15): a kernel with xhci-pci built in probed the
+# controller long before this handoff and nothing retried it. Such a kernel
+# has /sys/module/xhci_pci without initstate (a loaded module has one); bind
+# a controller it left without a driver once the file is reachable.
+xhci_module=${AURORA_SYS_MODULE:-/sys/module}/xhci_pci
+if [ -d "$xhci_module" ] && [ ! -e "$xhci_module/initstate" ] &&
+    has_firmware asmedia/asm2214a-apple.bin; then
   for device in "$pci_root"/devices/*; do
     [ -e "$device/vendor" ] || continue
     [ "$(cat "$device/vendor"):$(cat "$device/device")" = 0x1b21:0x2142 ] || continue
