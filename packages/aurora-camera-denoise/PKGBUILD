@@ -1,15 +1,15 @@
 pkgbase=aurora-camera-denoise
 pkgname=(aurora-camera-denoise aurora-camera-denoise-framing)
 pkgver=0.1.0
-pkgrel=15
+pkgrel=16
 pkgdesc='PipeWire filter that denoises the built-in camera on Apple silicon laptops, like macOS'
 arch=('aarch64')
 url='https://github.com/aurora-silicon/camera-denoise'
 license=('MIT')
-_commit=3e9afc483fa1ca5108de7ced760a368ab85aecb8
+_commit=f869f1d978667b19d3a66ee18a4cc9c9c2e13d96
 makedepends=('meson' 'ninja' 'systemd' 'pipewire' 'opencv')
 source=("$pkgbase-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/camera-denoise/tar.gz/$_commit")
-sha256sums=('36f8eb0f29ccbda9b156aeab39a9d4e0ace730fe6be59b3658c790130a44e6e6')
+sha256sums=('d8461fdc627bb54d653f96442b1a7e2daebe6f0c6ac397ada44a67b2ce20581c')
 
 build() {
   # The binary looks for backends in $prefix/$libdir/aurora-camera-denoise, so

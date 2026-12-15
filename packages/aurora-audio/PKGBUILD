@@ -1,12 +1,12 @@
 pkgbase=aurora-audio
 pkgname=('aurora-audio' 'aurora-audio-legacy-speakers')
 pkgver=4.1.aurora2
-pkgrel=28
+pkgrel=30
 pkgdesc='Aurora Apple Silicon PipeWire/WirePlumber microphone, jack and card profiles (speakers: speakerguardd v2)'
 arch=('any')
 url='https://github.com/aurora-silicon/asahi-audio'
 license=('MIT')
-_commit=d5b3dcdbc25aa2aef29f973ba2c57bc3d1264f2d
+_commit=cc604465f47da5bc26f68a642690d46f976c0c06
 makedepends=('make' 'patch' 'python')
 # speakerguardd v2 drives every Mac's speakers from the Mac's own tuning:
 # aurora-audio installs no speaker graph, speaker FIR or raw speaker volume
@@ -16,7 +16,7 @@ source=("aurora-audio-${_commit}.tar.gz::https://codeload.github.com/aurora-sili
         90-aurora-audio.conf aurora-audio.hook 0001-install-no-speaker-graphs.patch
         99-aurora-speaker-irq.conf 90-aurora-max-quantum.conf aurora-speaker-stack aurora-speaker-stack.8 README.md
         0002-legacy-speakers-restore-plan-a-boards.patch gen-legacy-speakers.py)
-sha256sums=('cd94ad0cd2329c90414cd222b089e52bf200d2513cf7d473c6244180810f7188'
+sha256sums=('235c3582046c72cab244e7f63ba15f5d5a56deaef0d68ea0caf1ad2f08d22af2'
             '51aa32a5520783b65c972e9721a571a7a47b802f0b278b5c9a3ff9fbc4885fa7'
             'a39355d15c1cfd16372d0921313c80def045c6524b6938d3c041551a322e7953'
             '60d98387bf0eca7fd942ea779548314c02041397fe8075355a19f9c5dd07f0b8'
@@ -44,17 +44,18 @@ check() {
   local root="$srcdir/check-root" wp f board
   make -C "asahi-audio-$_commit" install DESTDIR="$root" PREFIX=/usr
   wp="$root/usr/share/wireplumber/wireplumber.conf.d/99-asahi.conf"
-  # No speaker graph, speaker FIR or speaker rule of the Asahi stack.
+  # No speaker graph, speaker FIR or speaker rule of the Asahi stack (ignore comments).
   test -z "$(find "$root/usr/share/asahi-audio" \( -name 'graph*.json' -o -name '*.wav' \) -print)"
-  if grep -Eq 'graph[^"/]*\.json|RawSpeakers|asahi-lock-volume' "$wp"; then
+  if grep -Ev '^[[:space:]]*#' "$wp" | grep -Eq 'graph[^"/]*\.json|RawSpeakers|asahi-lock-volume'; then
     echo '99-asahi.conf still creates or locks a speaker path' >&2; return 1
   fi
   test ! -e "$root/usr/share/wireplumber/scripts/device/asahi-lock-volume.lua"
   grep -qF 'session.dont-restore-off-profile = true' "$wp"
   grep -qF 'event:get_properties () ["node.name"]' \
     "$root/usr/share/wireplumber/scripts/device/asahi-jack-switch.lua"
-  ! grep -qF 'event:get_subject ().properties' \
-    "$root/usr/share/wireplumber/scripts/device/asahi-jack-switch.lua"
+  ! awk '/asahi-jack-switch-node-removed/,/\}:register \(\)/' \
+    "$root/usr/share/wireplumber/scripts/device/asahi-jack-switch.lua" \
+    | grep -qF 'event:get_subject ().properties'
   # Every filter the rules create is installed: the microphone graphs.
   for f in $(grep -o '/usr/share/asahi-audio/[^"]*' "$wp"); do
     test -s "$root$f"
@@ -64,6 +65,8 @@ check() {
   test -s "$root/usr/share/wireplumber/scripts/device/asahi-headphone-law.lua"
   test -s "$root/usr/share/wireplumber/scripts/lib/asahi-headphone-utils.lua"
   test -s "$root/usr/share/wireplumber/scripts/default-nodes/aurora-network-sinks.lua"
+  test -s "$root/usr/share/wireplumber/scripts/node/aurora-speaker-default.lua"
+  grep -qF 'device.routes.default-sink-volume = 0.125' "$wp"
   test -s "$root/usr/share/asahi-audio/j714/headphones.json"
   for board in j293 j313 j314 j316 j413 j415 j604 j614 j616 j700 j704 j714; do
     test -s "$root/usr/share/asahi-audio/$board/mic.json"

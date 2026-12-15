@@ -1,14 +1,14 @@
 pkgbase=mesa-aurora
 pkgname=('mesa-aurora' 'vulkan-aurora' 'opencl-rusticl-aurora' 'vulkan-lavapipe-aurora')
 epoch=1
-pkgver=27.0.0_devel.202612122303.a4a28276bee
-pkgrel=2
+pkgver=27.0.0_devel.202612142314.b1866b40098
+pkgrel=1
 pkgdesc='Aurora Gallium, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/mesa'
 license=('MIT')
-_commit=a4a28276bee9be8ddcc8641e11a5c2d94090a121
+_commit=b1866b40098ce17927a7673756095c72dc4e79dd
 # Matched to the DRM UAPI in aurora-silicon/linux main.
 # Native GL/Honeykrisp link neither LLVM nor SPIRV-Tools; software drivers
 # retain those runtimes in their separate packages. Arch Linux ARM moves both
@@ -62,25 +62,36 @@ prepare() {
 }
 build() {
   export MESA_GIT_SHA1_OVERRIDE=$_commit
+  # Mesa moves the AGX sources from src/asahi to src/aurora and prefers the
+  # aurora driver option name; asahi_clc keeps its binary name.
+  local _drv=asahi _clc=src/asahi/clc/asahi_clc
+  if [[ -d mesa/src/aurora/clc ]]; then
+    _drv=aurora
+    _clc=src/aurora/clc/asahi_clc
+  fi
+  local _build_options=("${_options[@]/#-Dgallium-drivers=asahi,/-Dgallium-drivers=${_drv},}")
+  _build_options=("${_build_options[@]/#-Dvulkan-drivers=asahi,/-Dvulkan-drivers=${_drv},}")
   # Rusticl needs LLVM at runtime; native GL/Vulkan use the second tree.
-  local _tools_options=("${_options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=asahi,swrast}")
-  _tools_options=("${_tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=asahi,zink,softpipe}")
+  local _tools_options=("${_build_options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=${_drv},swrast}")
+  _tools_options=("${_tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=${_drv},zink,softpipe}")
   _tools_options=("${_tools_options[@]/#-Dgallium-va=*/-Dgallium-va=disabled}")
   _tools_options=("${_tools_options[@]/#-Dvulkan-layers=*/-Dvulkan-layers=}")
   _meson mesa tools "${_tools_options[@]}" -Dllvm=enabled -Ddraw-use-llvm=true -Dgallium-rusticl=true -Dbuild-tests=false
   ninja -C tools -j "${OMARCHY_BUILD_JOBS:-10}" \
-    src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc \
+    src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 "$_clc" \
     src/gallium/targets/rusticl/libRusticlOpenCL.so.1.0.0 \
     src/gallium/targets/lavapipe/libvulkan_lvp.so src/gallium/targets/lavapipe/lvp_icd.aarch64.json
   printf '%s\n' '[binaries]' \
     "mesa_clc = '$srcdir/tools/src/compiler/clc/mesa_clc'" \
     "vtn_bindgen2 = '$srcdir/tools/src/compiler/spirv/vtn_bindgen2'" \
-    "asahi_clc = '$srcdir/tools/src/asahi/clc/asahi_clc'" > tools.ini
+    "asahi_clc = '$srcdir/tools/$_clc'" > tools.ini
 
-  _meson mesa build "${_options[@]}" --native-file tools.ini \
+  _meson mesa build "${_build_options[@]}" --native-file tools.ini \
     -Dgallium-rusticl=false -Dllvm=disabled -Ddraw-use-llvm=false -Dspirv-tools=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
     -Dbuild-tests=true
   meson compile -C build -j "${OMARCHY_BUILD_JOBS:-10}"
+  # Meson leaves files from older installs behind when a driver is renamed.
+  rm -rf -- "${srcdir:?}/mesa-stage" || return 1
   DESTDIR="$srcdir/mesa-stage" meson install -C build --no-rebuild
 }
 check() {
@@ -140,12 +151,13 @@ package_vulkan-aurora() {
   replaces=('vulkan-asahi-aurora')
   install -d "$pkgdir/usr/lib" "$pkgdir/usr/share/vulkan/icd.d"
   # The Borealis driver is libvulkan_aurora.so once Mesa renames it, libvulkan_asahi.so before.
-  local borealis=aurora
+  local borealis=aurora drv icd
   [[ -e $srcdir/mesa-stage/usr/lib/libvulkan_aurora.so ]] || borealis=asahi
   for drv in $borealis radeon intel intel_hasvk nouveau; do
-    install -Dm755 "$srcdir/mesa-stage/usr/lib/libvulkan_${drv}.so" "$pkgdir/usr/lib/libvulkan_${drv}.so"
+    icd="usr/share/vulkan/icd.d/${drv}_icd.$CARCH.json"
+    install -Dm755 "$srcdir/mesa-stage/usr/lib/libvulkan_${drv}.so" "$pkgdir/usr/lib/libvulkan_${drv}.so" || return 1
+    install -Dm644 "$srcdir/mesa-stage/$icd" "$pkgdir/$icd" || return 1
   done
-  cp -a "$srcdir"/mesa-stage/usr/share/vulkan/icd.d/*.json "$pkgdir/usr/share/vulkan/icd.d/" 
 }
 
 # ALARM extra ships opencl-mesa, formerly opencl-rusticl-mesa.

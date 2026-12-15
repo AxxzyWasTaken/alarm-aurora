@@ -8,7 +8,7 @@
 # in ALARM's gnome-shell-docs.
 pkgname=gnome-shell-aurora
 _tag=51.1
-pkgver=51.1.aurora4
+pkgver=51.1.aurora5
 pkgrel=1
 epoch=1
 pkgdesc="Next generation desktop shell, keeping built-in panels at the system brightness level"
@@ -88,6 +88,7 @@ source=(
   0003-userVerifier-Dont-let-a-superseded-begin-keep-calling-itself.patch
   0004-userVerifier-Dont-run-onMechanismsChanged-twice-at-once.patch
   0005-screencastService-Add-V4L2-H.264-hardware-encoder-pi.patch
+  0006-status-Leave-capture-icons-to-the-kernel-s-indicator.patch
 )
 b2sums=('3a73c33e084fa093f49cae9c83e784e29d9f4f5536b43edc389401de89d7d6e193dceb78d77c9f42378bd6d3c839d12fb0b2184244c735ce582f4597faec4704'
         'b3ff7babceb21522cbdc8f2d11b00fe7c83a820250629f79831b42c4802613aa116a0df58038c76d9948c452c27cd47eca7a0172f06800df571c90f8671c0b6c'
@@ -97,7 +98,8 @@ b2sums=('3a73c33e084fa093f49cae9c83e784e29d9f4f5536b43edc389401de89d7d6e193dceb7
         '3f036a17a1b1003213bdbca531dd886375de01ec393733ee947db7ca42f3694d92db1237f3f4374f71d53b60c539267d50c0dd312a34027c0dfd7233ee0eafef'
         '8d3b804254c950aef3c40e79fbbaf555a855c36483abb56abf5fbc923e6809b3bc3a48828b5946c74684bc3e54c2b60b1567391fc6eb078acd4bf9508dc775ac'
         '5f6eaf3a040fbc2d8937dfc3e6fc9ba356f69947a024ecb8b288955e2d3ab23867801f3291b5cc1212a5e6a79170688cf40233b86e67813c69d01fd4a624cedc'
-        'c6cf70f0d57de4d238fb245a47fd2ebcfa5a5f71e597cbc0a38578eccf731ee4663b8e0a498645b1c799b0232ef945cdb487832a432edec8af02bda0be73aa99')
+        'c6cf70f0d57de4d238fb245a47fd2ebcfa5a5f71e597cbc0a38578eccf731ee4663b8e0a498645b1c799b0232ef945cdb487832a432edec8af02bda0be73aa99'
+        'ae47dbe1312b7294d32f3d9fcd84310d38870f7e641e139df250206c472a668b4a89512e82efce2fe809f5fcbc58c1770fe9a45364503227f04bf0d6daaf42db')
 
 prepare() {
   # Inject gvc
@@ -109,6 +111,7 @@ prepare() {
   git apply -v ../0003-userVerifier-Dont-let-a-superseded-begin-keep-calling-itself.patch
   git apply -v ../0004-userVerifier-Dont-run-onMechanismsChanged-twice-at-once.patch
   git apply -v ../0005-screencastService-Add-V4L2-H.264-hardware-encoder-pi.patch
+  git apply -v ../0006-status-Leave-capture-icons-to-the-kernel-s-indicator.patch
 }
 
 build() {

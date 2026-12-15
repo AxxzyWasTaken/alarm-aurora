@@ -18,6 +18,19 @@ NEW = 'c' * 40
 TODAY = datetime.date(2099, 10, 23)
 
 
+class PairedSourceTests(unittest.TestCase):
+    def test_aura_update_preserves_identical_stage1_source(self):
+        source = {'commit': 'a' * 40, 'sha256': 'b' * 64}
+        nested = {'extra_sources': {'aura-stage1': source}}
+        for pair in ({**source, **nested}, {**nested, **source}):
+            text = json.dumps({'aura': pair}, indent=2) + '\n'
+            pins = json.loads(text)
+            pins['aura'].update(commit='c' * 40, sha256='d' * 64)
+            updated = module.tl.edit_pins_text(text, pins)
+            self.assertEqual(updated, json.dumps(pins, indent=2) + '\n')
+            self.assertEqual(json.loads(updated)['aura']['extra_sources']['aura-stage1'], source)
+
+
 class AlarmRecipeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -53,10 +66,12 @@ class AlarmRecipeTests(unittest.TestCase):
 
     def test_aura_moves_commit_qualification_record_and_its_checksum(self):
         item = self.item('aura')
+        stage1 = self.pins['aura']['extra_sources']['aura-stage1']['commit']
         release = re.sub(r'\.r\d{8}$', '', self.field('aura', 'pkgver'))
         module.update_recipe(self.root, item, TODAY)
         directory = self.root / 'packages/aura'
         self.assertEqual(self.field('aura', '_commit'), NEW)
+        self.assertEqual(self.field('aura', '_stage1_commit'), stage1)
         self.assertEqual(self.field('aura', 'pkgver'), release + '.r20991023')
         self.assertEqual(self.field('aura', 'pkgrel'), '1')
         record = json.loads((directory / 'build-qualification.json').read_text())
@@ -180,6 +195,37 @@ class AlarmRecipeTests(unittest.TestCase):
         same['new'] = 'd' * 40
         module.update_recipe(self.root, same, TODAY)
         self.assertEqual(self.field('linux-aurora', 'pkgrel'), '2')
+
+    def test_fex_source_needs_a_manual_proton_release(self):
+        sources = module.tl.load_tracking(ROOT)['sources']
+        pins = module.tl.load_pins(ROOT)
+        steam = 'aurora-steam-native'
+        tracking = {'sources': {key: sources[key] for key in ('fex-emu', steam)}}
+        self.assertEqual(pins['fex-emu']['commit'], pins['aurora-proton']['fex_commit'])
+        self.assertIn('corresponding_source', pins['aurora-proton'])
+        for state in ('ahead', 'diverged'):
+            with self.subTest(state=state):
+                items = module.tl.plan(ROOT, tracking, pins,
+                                       lambda *_: {'sha': NEW, 'date': '', 'subject': ''},
+                                       lambda *_, **kw: {'status': state})
+                host = next(item for item in items if item['key'] == 'fex-emu')
+                self.assertEqual(host['status'], 'manual-update-required')
+                self.assertEqual(host['new'], NEW)
+                self.assertEqual(bool(host.get('rewritten')), state == 'diverged')
+                self.assertEqual([x['key'] for x in items if x['status'] == 'update'], [steam])
+                auto, reasons = module.tl.merge_decision([host], None)
+                self.assertFalse(auto)
+                summary = module.tl.summary_markdown('example/repo', [host], None, auto, reasons, [])
+                self.assertIn('aurora-proton', summary)
+                self.assertIn(NEW[:12], summary)
+
+    def test_current_fex_pin_does_not_hold_other_updates(self):
+        entry = module.tl.load_tracking(ROOT)['sources']['fex-emu']
+        pins = module.tl.load_pins(ROOT)
+        tip = {'sha': pins['fex-emu']['commit'], 'date': '', 'subject': ''}
+        items = module.tl.plan(ROOT, {'sources': {'fex-emu': entry}}, pins, lambda *_: tip)
+        self.assertEqual(items[0]['status'], 'current')
+        self.assertEqual(module.tl.merge_decision(items, None), (True, []))
 
     def test_fex_and_steam_versions_carry_the_commit_time_and_commit(self):
         for key, base, epoch in (('fex-emu', '2610', ''), ('aurora-steam-native', '0', '1:')):
