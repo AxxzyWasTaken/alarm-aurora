@@ -1,0 +1,158 @@
+#!/bin/sh
+# Self-healing usrmerge symlink guard for Arch/Fedora initramfs (busybox or systemd).
+# Runs after the real rootfs is mounted at /sysroot (or /new_root) and before switch_root.
+#
+# Why: extracting a kernel module archive (`lib/modules/...`) with `tar -xf ... -C /`
+# without `--keep-directory-symlink` replaces `/lib -> usr/lib` with a real directory,
+# breaking `/lib/ld-linux-*.so.*` and causing `switch_root` to panic with exitcode 0x7f00.
+#
+# Fast path: when /lib, /lib64, /bin, /sbin are not broken directories, exits 0 without
+# remounting or writing anything.
+# Repair path: only activates on verified usrmerged roots (where $root/usr/lib/ld-linux-*.so.*
+# exists), merges the clobbered directory into $root/usr/{lib,bin}, restores the symlink,
+# verifies the dynamic linker resolves through $root/lib, and syncs before switch_root.
+set -eu
+
+log_msg() {
+    printf 'aurora-lib-guard: %s\n' "$*" >&2
+    if [ -w /dev/kmsg ] 2>/dev/null; then
+        printf '<4>aurora-lib-guard: %s\n' "$*" > /dev/kmsg 2>/dev/null || true
+    fi
+}
+
+find_root() {
+    if [ -n "${1:-}" ]; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    for candidate in /sysroot /new_root; do
+        if [ -d "$candidate/usr/lib" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+has_usr_ldso() {
+    root=$1
+    for f in "$root"/usr/lib/ld-linux-*.so.* "$root"/usr/lib/ld-musl-*.so.*; do
+        if [ -e "$f" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+has_lib_ldso() {
+    root=$1
+    for f in "$root"/lib/ld-linux-*.so.* "$root"/lib/ld-musl-*.so.*; do
+        if [ -e "$f" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+is_mounted_ro() {
+    target=$1
+    [ -r /proc/mounts ] || return 1
+    while read -r _dev mnt _fstype opts _rest; do
+        if [ "$mnt" = "$target" ]; then
+            case ",$opts," in
+                *,ro,*) return 0 ;;
+                *) return 1 ;;
+            esac
+        fi
+    done < /proc/mounts
+    return 1
+}
+
+repair_link() {
+    root=$1
+    name=$2
+    target=$3
+    path="$root/$name"
+    dst="$root/$target"
+
+    if [ ! -d "$path" ] || [ -L "$path" ]; then
+        return 0
+    fi
+    if [ ! -d "$dst" ]; then
+        return 0
+    fi
+
+    log_msg "DETECTED broken $path directory (expected symlink -> $target); repairing before switch_root"
+    if ! cp -a "$path/." "$dst/"; then
+        log_msg "ERROR: failed to merge $path into $dst; preserving $path intact"
+        return 1
+    fi
+    if ! rm -rf -- "${path:?}"; then
+        log_msg "ERROR: failed to remove merged directory $path"
+        return 1
+    fi
+    if ! ln -s "$target" "$path"; then
+        log_msg "ERROR: failed to create symlink $path -> $target"
+        return 1
+    fi
+
+    if [ ! -L "$path" ] || [ ! -d "$path/." ]; then
+        log_msg "ERROR: failed to restore symlink $path -> $target"
+        return 1
+    fi
+    log_msg "RESTORED $path -> $target cleanly"
+    return 0
+}
+
+main() {
+    root=$(find_root "${1:-}") || exit 0
+
+    # Only operate on verified usrmerged roots where /usr/lib holds the real dynamic linker.
+    if ! has_usr_ldso "$root"; then
+        exit 0
+    fi
+
+    # Fast path: zero writes and zero remounts when all usrmerge symlinks are healthy.
+    needs_repair=0
+    for pair in lib:usr/lib lib64:usr/lib bin:usr/bin sbin:usr/bin; do
+        name=${pair%%:*}
+        if [ -d "$root/$name" ] && [ ! -L "$root/$name" ]; then
+            needs_repair=1
+            break
+        fi
+    done
+    if [ "$needs_repair" -eq 0 ]; then
+        exit 0
+    fi
+
+    was_ro=0
+    if [ "${AURORA_LIB_GUARD_NO_MOUNT:-0}" != "1" ]; then
+        if is_mounted_ro "$root"; then
+            was_ro=1
+        fi
+        if ! mount -o remount,rw "$root" 2>/dev/null; then
+            log_msg "WARNING: could not remount $root rw; attempting repair anyway"
+        fi
+    fi
+
+    rc=0
+    for pair in lib:usr/lib lib64:usr/lib bin:usr/bin sbin:usr/bin; do
+        name=${pair%%:*}
+        target=${pair#*:}
+        repair_link "$root" "$name" "$target" || rc=1
+    done
+
+    if ! has_lib_ldso "$root"; then
+        log_msg "ERROR: dynamic linker still missing under $root/lib after repair!"
+        rc=1
+    fi
+
+    sync
+    if [ "${AURORA_LIB_GUARD_NO_MOUNT:-0}" != "1" ] && [ "$was_ro" -eq 1 ]; then
+        mount -o remount,ro "$root" 2>/dev/null || true
+    fi
+
+    exit "$rc"
+}
+
+main "$@"

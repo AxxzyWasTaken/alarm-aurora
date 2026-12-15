@@ -1,0 +1,5 @@
+#!/usr/bin/ash
+# Busybox mkinitcpio late hook: runs after /sysroot (or /new_root) is mounted, before switch_root.
+run_latehook() {
+    /usr/libexec/aurora/aurora-lib-guard
+}
