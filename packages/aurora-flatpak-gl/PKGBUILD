@@ -2,7 +2,7 @@ pkgname=aurora-flatpak-gl
 epoch=1
 pkgver=27.0.0_devel.202612150338.e3d005e4749
 pkgrel=2
-pkgdesc='Aurora Mesa Flatpak GL extension for Freedesktop 25.08 and 26.08 (aarch64, and x86_64 apps under FEX)'
+pkgdesc='Aurora Mesa Flatpak GL extension for Freedesktop 25.08 and 26.08 (aarch64; x86_64 apps under FEX with aurora-flatpak-gl-x86_64)'
 arch=('aarch64')
 url='https://github.com/aurora-silicon/alarm-aurora'
 license=('MIT')
@@ -72,10 +72,15 @@ package() {
   install -Dm644 aurora-flatpak-gl.sh "$pkgdir/etc/profile.d/aurora-flatpak-gl.sh"
   install -d "$pkgdir/usr/share/aurora-flatpak-gl"
   cp -a "$srcdir/repo" "$pkgdir/usr/share/aurora-flatpak-gl/repo"
-  # enable also exports and installs the x86_64 extension, so x86_64 apps
-  # find the files the override lists for their architecture; the hook does
-  # it again when the trees or the FEX bundle change.
-  depends+=("aurora-flatpak-gl-x86_64=$epoch:$pkgver-$pkgrel" 'aurora-userpages')
+  # With aurora-flatpak-gl-x86_64 installed, enable also exports and installs
+  # the x86_64 extension, so x86_64 apps find the files the override lists for
+  # their architecture; the hook does it again when the trees or the FEX
+  # bundle change. Without it, enable sets up the aarch64 extension alone, and
+  # without userpages the x86_64 entry wrapper does nothing. Neither is needed
+  # for aarch64 apps, so neither is a dependency: the x86_64 package is built
+  # on x86_64 and pulls in fex-emu.
+  optdepends+=('aurora-flatpak-gl-x86_64: GL for x86_64 Flatpak apps under FEX'
+               'aurora-userpages: start x86_64 Flatpak apps in a 4 KiB page tree')
   install -Dm644 70-aurora-flatpak-gl-x86_64.hook "$pkgdir/usr/share/libalpm/hooks/70-aurora-flatpak-gl-x86_64.hook"
   # Stopgap until FEX starts itself in a 4 KiB page tree: x86_64 app entries
   # start their app through userpages 4k. Wanted by paths.target from the
