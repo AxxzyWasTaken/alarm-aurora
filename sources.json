@@ -41,11 +41,11 @@
   },
   "speakerguardd-v2": {
     "repository": "https://github.com/aurora-silicon/speakerguardd",
-    "commit": "b7015fea25c384e78e22710c4ee3ccb3c456e52f",
+    "commit": "5d2c141a63d4b1d4f6716f539e004e55d2fc33c4",
     "version": "1.0.0-alpha.2",
-    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/b7015fea25c384e78e22710c4ee3ccb3c456e52f",
-    "archive_root": "speakerguardd-b7015fea25c384e78e22710c4ee3ccb3c456e52f",
-    "sha256": "c2cd7199a0a107a924ce9c850a0c7c6b1ed5aaf0cf4244c8fe2e209221cfd419"
+    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/5d2c141a63d4b1d4f6716f539e004e55d2fc33c4",
+    "archive_root": "speakerguardd-5d2c141a63d4b1d4f6716f539e004e55d2fc33c4",
+    "sha256": "70ac2df9db625b4e1a480092b18e454e2a32092a1ededbf317ab8315a7dfb8ec"
   },
   "aurora-camera-denoise": {
     "repository": "https://github.com/aurora-silicon/camera-denoise",
@@ -81,11 +81,11 @@
   },
   "aurora-audio": {
     "repository": "https://github.com/aurora-silicon/asahi-audio",
-    "commit": "5c213d0323b8fdc298e44f91ca46b512ec4a7b1d",
+    "commit": "cc604465f47da5bc26f68a642690d46f976c0c06",
     "version": "4.1",
-    "source_url": "https://codeload.github.com/aurora-silicon/asahi-audio/tar.gz/5c213d0323b8fdc298e44f91ca46b512ec4a7b1d",
-    "archive_root": "asahi-audio-5c213d0323b8fdc298e44f91ca46b512ec4a7b1d",
-    "sha256": "ac183de27bf6c6be88fc0e11cbf5a7f0d82925938b82170ec138fc035cedda1a"
+    "source_url": "https://codeload.github.com/aurora-silicon/asahi-audio/tar.gz/cc604465f47da5bc26f68a642690d46f976c0c06",
+    "archive_root": "asahi-audio-cc604465f47da5bc26f68a642690d46f976c0c06",
+    "sha256": "235c3582046c72cab244e7f63ba15f5d5a56deaef0d68ea0caf1ad2f08d22af2"
   },
   "aurora-bless": {
     "repository": "https://github.com/aurora-silicon/aurora-bless",
@@ -348,11 +348,11 @@
   },
   "aurora-speaker-upgrade": {
     "repository": "https://github.com/aurora-silicon/speakerguardd",
-    "commit": "b7015fea25c384e78e22710c4ee3ccb3c456e52f",
+    "commit": "5d2c141a63d4b1d4f6716f539e004e55d2fc33c4",
     "version": "0.1",
-    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/b7015fea25c384e78e22710c4ee3ccb3c456e52f",
-    "archive_root": "speakerguardd-b7015fea25c384e78e22710c4ee3ccb3c456e52f",
-    "sha256": "c2cd7199a0a107a924ce9c850a0c7c6b1ed5aaf0cf4244c8fe2e209221cfd419"
+    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/5d2c141a63d4b1d4f6716f539e004e55d2fc33c4",
+    "archive_root": "speakerguardd-5d2c141a63d4b1d4f6716f539e004e55d2fc33c4",
+    "sha256": "70ac2df9db625b4e1a480092b18e454e2a32092a1ededbf317ab8315a7dfb8ec"
   },
   "aurora-sep-luks": {
     "repository": "https://github.com/aurora-silicon/aurora-sep-userspace",
@@ -456,10 +456,18 @@
   },
   "aurora-nvidia-egpu": {
     "repository": "https://github.com/aurora-silicon/aurora-platform",
-    "commit": "7001113c0914eec6a2aeab85cc517781b843ce7b",
+    "commit": "ae5bbbdc7c3c4a43c67ee13f724c567976139e85",
     "version": "0.1.14",
-    "source_url": "https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/7001113c0914eec6a2aeab85cc517781b843ce7b",
-    "archive_root": "aurora-platform-7001113c0914eec6a2aeab85cc517781b843ce7b",
-    "sha256": "cf7298d6ffa5a9a1db1d2bcef56155fb18cfa77324e0304d2e5b6658ff7ba041"
+    "source_url": "https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/ae5bbbdc7c3c4a43c67ee13f724c567976139e85",
+    "archive_root": "aurora-platform-ae5bbbdc7c3c4a43c67ee13f724c567976139e85",
+    "sha256": "ad1236b1c9995657caa866bcb641d2f855f62dc7fb44681ff29f3c03e442e67b"
+  },
+  "aurora-nvidia-egpu-upload-shadow": {
+    "repository": "https://github.com/aurora-silicon/aurora-platform",
+    "commit": "ae5bbbdc7c3c4a43c67ee13f724c567976139e85",
+    "version": "0.1.14",
+    "source_url": "https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/ae5bbbdc7c3c4a43c67ee13f724c567976139e85",
+    "archive_root": "aurora-platform-ae5bbbdc7c3c4a43c67ee13f724c567976139e85",
+    "sha256": "ad1236b1c9995657caa866bcb641d2f855f62dc7fb44681ff29f3c03e442e67b"
   }
 }
