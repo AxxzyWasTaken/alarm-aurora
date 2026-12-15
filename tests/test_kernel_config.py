@@ -33,6 +33,16 @@ class KernelConfigTests(unittest.TestCase):
                 self.assertIn(config.get('CONFIG_' + option, 'n'), ('y', 'm'))
         self.assertEqual(config.get('CONFIG_RUST'), 'y')
 
+    def test_xhci_pci_is_a_module_aurora_firmware_loads(self):
+        # Built in, xhci-pci probes the ASMedia controller before its vendor
+        # firmware is reachable; aurora-firmware loads the module after the handoff.
+        config = values(KERNEL / 'config')
+        # USB_XHCI_PCI has no prompt: it is a module only when the xHCI core is one.
+        self.assertEqual(config.get('CONFIG_USB_XHCI_HCD'), 'm')
+        self.assertEqual(config.get('CONFIG_USB_XHCI_PCI'), 'm')
+        self.assertEqual(config.get('CONFIG_USB_XHCI_PCI_ASMEDIA'), 'y')
+        self.assertIn("grep -qx 'CONFIG_USB_XHCI_PCI=m' build/base/.config", (KERNEL / 'PKGBUILD').read_text())
+
     def test_attestation_and_secure_uki_require_builtins(self):
         recipe = KERNEL / 'PKGBUILD'
         self.assertIn('_check_attestation_config build/base/.config || return 1', recipe.read_text())

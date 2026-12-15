@@ -6,7 +6,7 @@
 
 _auroraver=7.3.0
 _aurorarel=1
-pkgrel=68
+pkgrel=69
 
 # Immutable pin on aurora-silicon/linux main. Every bump is a
 # PR that moves _commit; its cold-boot qualification is recorded in
@@ -66,7 +66,7 @@ sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
             'd150b1a14067e928dc90a6cc3d2315ce9772ae8ad00f52bbf27d3e3b7f73ec25'
             'a0a3b04e699d24a2852bd29aea876b51a92a1b4600c6ce05859979ffc66198ce'
             '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
-            'd285db8cde00e438d0341be59e5f92984beb6c4980c9d202a58f87803d430220'
+            '2ff083497804ecf1980a4956968a46bbb6c897ce320571c4e8b0095cdd5f7930'
             '26293576b6b9091cc8a725a85326b945f32fc87127878c8704d2f3927d58bd69'
             '85455ba75cdbb6ffbe90871154100f1d2bc271ec18071b5b98acf5bc7b1ec6b6'
             '4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865')
@@ -176,6 +176,13 @@ prepare() {
     }
   done
   _check_attestation_config build/base/.config || return 1
+  # aurora-firmware loads xhci-pci once the vendor firmware its ASMedia loader
+  # requests is reachable; built in, the driver probes before that and fails.
+  # USB_XHCI_PCI has no prompt and follows USB_XHCI_HCD, so the core is a module too.
+  grep -qx 'CONFIG_USB_XHCI_PCI=m' build/base/.config || {
+    echo 'linux-aurora requires CONFIG_USB_XHCI_PCI=m: aurora-firmware loads it after the firmware handoff' >&2
+    return 1
+  }
   # Apple N1 radios (T6050 and the J813/J873 transport): a pin whose source
   # defines their drivers must build them, or those Macs ship with no Wi-Fi or
   # Bluetooth. This catches a shared fragment that omits them.
