@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=24
+pkgrel=25
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -20,7 +20,8 @@ source=(malcontent-signal.conf malcontent-webd-update-signal.conf LICENSE 50-aft
         50-aurora-session-protect.conf
         99-aurora-mthp-2m.conf
         66-aurora-ddc-i2c.rules
-        binfmt-eager-mount.conf)
+        binfmt-eager-mount.conf
+        90-aurora-shutdown-timeouts.conf 90-aurora-user-shutdown-timeouts.conf)
 sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '866a2b6a4d7c7408a0a3b9d33a932c548c4fedec6917d414f237f0064e7aa6f1' '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9'
             '47f566640dbb31023b46db86695608adea7782e00f49f622e50be21491455a10'
             'bfc15b89689f807c5e66bae31359c2842b28af57b73f0fde6f9396c7ad0ac54c'
@@ -46,7 +47,8 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             'ce41b885d3a66a2c27cf73bee38f35aee92fd27b5f50279ce1aff02d5578a810'
             '6dd1ff47f6be56252c0ae27e031e608527d10367795bf23839997eb2bc7bb194'
             '5fe7231752174a2cbc6e4918296e735eadd51d9a6d57226788da8be334f35eed'
-            '8fec9c26c85e51145caf67625e20c0986983563793a7fa3199e7eeb786777e81')
+            '8fec9c26c85e51145caf67625e20c0986983563793a7fa3199e7eeb786777e81'
+            'a55eea0bedafd732febbe0d0aee51be381dbab7f2d00d180cc2d84f19dfc1391' '77ecd5e506958b91ad8befacb87114c947d7babf0c8ba2c230b99a5f155758ae')
 
 package() {
   # Built in this repository, so not a build-time dependency.
@@ -80,6 +82,8 @@ package() {
   install -Dm644 60-aurora-gpu-switcheroo.hwdb "$pkgdir/usr/lib/udev/hwdb.d/60-aurora-gpu-switcheroo.hwdb"
   # A stalled reboot or kexec is reset within the Apple watchdog's ~178 s range (systemd default: 10 min).
   install -Dm644 90-aurora-reboot-watchdog.conf "$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf"
+  install -Dm644 90-aurora-shutdown-timeouts.conf "$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf"
+  install -Dm644 90-aurora-user-shutdown-timeouts.conf "$pkgdir/usr/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf"
   # Protect the Wayland compositor (session.slice) from GPU/RAM hogs in app.slice
   # (including uwsm app-graphical.slice scopes) without capping app.slice via
   # MemoryHigh=. Uses Fedora's 80%/20s oomd defaults while sorting ahead of
