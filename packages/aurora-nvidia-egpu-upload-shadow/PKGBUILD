@@ -7,9 +7,9 @@ license=('MIT')
 url='https://github.com/aurora-silicon/aurora-platform'
 makedepends=('vulkan-headers')
 checkdepends=('python' 'vulkan-headers')
-_commit=ae5bbbdc7c3c86bc92d655b4e4c73509e176c911
+_commit=ae5bbbdc7c3c4a43c67ee13f724c567976139e85
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
-sha256sums=('d5558cd419c8d46bdc958064cb97f963d1ea793866414c025906ec15033512ed')
+sha256sums=('ad1236b1c9995657caa866bcb641d2f855f62dc7fb44681ff29f3c03e442e67b')
 
 build() {
   make -C "aurora-platform-$_commit/egpu/upload-shadow" PREFIX=/usr LIBDIR=/usr/lib
