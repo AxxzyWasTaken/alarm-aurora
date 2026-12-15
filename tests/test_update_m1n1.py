@@ -418,6 +418,16 @@ class PrepareCtxrStage2(unittest.TestCase):
         for chip in EARLIER_CHIPS:
             self.assertFalse(prepare_ctxr.uses_macho([f'apple,{chip}']), chip)
 
+    def test_k_board_stage2_files_get_ctxr_copies(self):
+        k_boards = {'k114s': 't6050', 'k114c': 't6051', 'k116s': 't6050', 'k116c': 't6051'}
+        for board, chip in k_boards.items():
+            (self.m1n1 / f'boot-{board}.bin').write_bytes(board_image(board, chip))
+        written = prepare_ctxr.prepare(self.m1n1, self.m1n1)
+        for board in k_boards:
+            name = f'boot-ctxr-{board}.bin'
+            self.assertIn(name, written)
+            self.assertEqual((self.m1n1 / name).read_bytes(), (self.m1n1 / f'boot-{board}.bin').read_bytes())
+
 
 def git_blob(path):
     data = Path(path).read_bytes()

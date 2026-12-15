@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class NvidiaEgpuPackageTests(unittest.TestCase):
     def test_sources_pins_match_pkgbuilds(self):
         pins = json.loads((ROOT / 'sources.json').read_text())
-        for name in ('nvidia-open-aurora-dkms', 'aurora-nvidia-egpu'):
+        for name in ('nvidia-open-aurora-dkms', 'aurora-nvidia-egpu', 'aurora-nvidia-egpu-upload-shadow'):
             pkgbuild = (ROOT / 'packages' / name / 'PKGBUILD').read_text()
             with self.subTest(package=name):
                 self.assertIn(pins[name]['commit'], pkgbuild)
@@ -36,6 +36,7 @@ class NvidiaEgpuPackageTests(unittest.TestCase):
         boot = (ROOT / 'packages/aurora-boot/PKGBUILD').read_text()
         self.assertNotIn('aurora-nvidia-egpu', boot)
         self.assertNotIn('nvidia-open-aurora-dkms', boot)
+        self.assertNotIn('aurora-nvidia-egpu-upload-shadow', boot)
 
     def test_egpu_runtime_declares_nvidia_userspace(self):
         pkgbuild = (ROOT / 'packages/aurora-nvidia-egpu/PKGBUILD').read_text()
