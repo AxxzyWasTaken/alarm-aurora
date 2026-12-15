@@ -7,14 +7,15 @@
 # ESP/limine.conf lists them, linux-aurora first. No entry has a
 # dtb_path: every kernel takes the devicetree Aura and U-Boot hand over, with its runtime fixups.
 # The last entry chainloads GRUB, which stays installed and current.
-# On a Mac with a CTXR exec window (a monitor-free aura on an M3 or later), each kernel is also a UKI,
+# On a Mac with a CTXR exec window (a monitor-free aura on an M3 or later), each kernel boots as a UKI,
 # ESP/Aurora/limine/<pkgbase>/linux.efi, and its `protocol: efi` entry comes first: the kernel must run from
 # that window or it keeps its secondary CPUs offline, and U-Boot puts it there only for a kernel loaded
 # through LoadImage or from a UKI. Limine's `linux` protocol loads the kernel itself, outside the window.
+# A live window needs only the UKIs. Images and migrations keep the raw fallback too.
 # Limine's own EFI binary is refreshed where it lives: EFI/limine/ while the move is pending, U-Boot's slot
 # EFI/BOOT/BOOTAA64.EFI after it. Every file is staged beside its target and renamed over it.
 # Run by 99-aurora-limine.hook after every kernel, initramfs, command line or limine change.
-# --no-clean leaves clearing the FAT dirty bit to the caller (aurora-limine-migrate).
+# --no-clean is used by image builders and migration. Keep both formats and let the caller clean FAT.
 set -uo pipefail
 clean=1; [[ ${1:-} != --no-clean ]] || clean=0
 ESP=${ESP:-/boot/efi}
@@ -99,10 +100,13 @@ cmdline=$("$cmdline_tool") || fail "no kernel command line; $conf is unchanged"
 
 # Kernels: every /usr/lib/modules/<release>/pkgbase whose vmlinuz and initramfs are in /boot.
 kernels=()
-declare -A release=()
+declare -A release=() installed=()
 for f in "$modules"/*/pkgbase; do
   [[ -f $f ]] || continue
   pkgbase=$(<"$f"); [[ $pkgbase =~ ^[A-Za-z0-9._+-]+$ ]] || continue
+  if [[ -f ${f%/*}/vmlinuz || -f $boot/vmlinuz-$pkgbase || -f $boot/initramfs-$pkgbase.img ]]; then
+    installed[${pkgbase,,}]=1
+  fi
   [[ -f $boot/vmlinuz-$pkgbase && -f $boot/initramfs-$pkgbase.img ]] || continue
   [[ " ${kernels[*]-} " == *" $pkgbase "* ]] || kernels+=("$pkgbase")
   release[$pkgbase]=$(basename "$(dirname "$f")")
@@ -115,6 +119,18 @@ uki=0
 if ctxr_window; then
   [[ -f $uki_stub ]] || fail "$uki_stub is missing, and this Mac boots its kernels as UKIs; $conf is unchanged"
   uki=1
+fi
+
+# A live exec window requires LoadImage. Keep both formats on generic images and during migration.
+uki_only=0
+if (( clean && uki )) && [[ $phase != pending && -s ${compatible%/*}/chosen/aurora,ctxr-exec-window ]]; then
+  # During mkinitcpio a packaged kernel may have neither /boot file yet.
+  # Never publish a smaller menu or replace a working UKI with empty inputs.
+  (( ${#installed[@]} == ${#kernels[@]} )) || fail "incomplete kernel files in $boot; $conf is unchanged"
+  for k in "${kernels[@]}"; do
+    [[ -s $boot/vmlinuz-$k && -s $boot/initramfs-$k.img ]] || fail "empty kernel or initramfs for $k; $conf is unchanged"
+  done
+  uki_only=1
 fi
 
 # Build the UKIs first, off the ESP, so the space check below knows their real size.
@@ -130,22 +146,107 @@ fi
 # The copies to write, in order: SRC[i] goes to DST[i].
 src=() dst=()
 for k in "${kernels[@]}"; do
-  src+=("$boot/vmlinuz-$k" "$boot/initramfs-$k.img"); dst+=("$dir/$k/Image" "$dir/$k/initramfs.img")
+  if (( ! uki_only )); then
+    src+=("$boot/vmlinuz-$k" "$boot/initramfs-$k.img"); dst+=("$dir/$k/Image" "$dir/$k/initramfs.img")
+  fi
   (( uki )) && { src+=("${built[$k]}"); dst+=("$dir/$k/linux.efi"); }
 done
 
 # Room: put() stages each file beside its target and renames it over the target, one file at a time. So each
 # write needs its new file plus a margin free, and afterwards the old copy's space is free again.
 margin=4194304
-avail=$(df -B1 --output=avail "$ESP" | tail -n 1)
-free=$avail
-for i in "${!src[@]}"; do
-  cmp -s "${src[$i]}" "${dst[$i]}" && continue
-  size=$(stat -c%s "${src[$i]}") old=0
-  [[ -f ${dst[$i]} ]] && old=$(stat -c%s "${dst[$i]}")
-  (( free > size + margin )) || fail "the ESP has $avail bytes free; writing ${dst[$i]} needs $(( size + margin )) with $free left by then; $conf is unchanged"
-  free=$(( free - size + old ))
-done
+room_for_copies() {
+  local avail free i size old
+  avail=$(df -B1 --output=avail "$ESP" | tail -n 1) || fail "cannot read free space on $ESP"
+  [[ $avail =~ ^[[:space:]]*[0-9]+$ ]] || fail "invalid free space on $ESP"
+  free=$avail
+  for i in "${!src[@]}"; do
+    cmp -s "${src[$i]}" "${dst[$i]}" && continue
+    size=$(stat -c%s "${src[$i]}") || fail "cannot size ${src[$i]}"
+    old=0
+    if [[ -f ${dst[$i]} ]]; then
+      old=$(stat -c%s "${dst[$i]}") || fail "cannot size ${dst[$i]}"
+    fi
+    if (( free <= size + margin )); then
+      shortage="the ESP has $avail bytes free; writing ${dst[$i]} needs $(( size + margin )) with $free left by then"
+      return 1
+    fi
+    free=$(( free - size + old ))
+  done
+  return 0
+}
+
+# Menu: GRUB's timeout and hidden style carry over.
+read -r timeout style < <(env -i PATH=/usr/bin:/bin "$BASH" -c '
+  [[ -r $1 ]] && . "$1"; for d in "$2"/*.cfg; do [[ -r $d ]] && . "$d"; done
+  printf "%s %s\n" "${GRUB_TIMEOUT:-5}" "${GRUB_TIMEOUT_STYLE:-menu}"' grub-defaults "$grub_cfg" "$grub_dropins")
+[[ $timeout =~ ^[0-9]+$ ]] || timeout=5
+name=$(. "$os_release" 2>/dev/null; printf '%s' "${NAME:-Linux}")
+publish_menu() {
+  local k menu
+  menu=$(
+    printf '%s\n' "$HEADER"
+    printf 'timeout: %s\n' "$timeout"
+    [[ $style != hidden ]] || printf 'quiet: yes\n'
+    printf 'default_entry: 1\nremember_last_entry: no\n'
+    if (( uki )); then
+      for k in "${kernels[@]}"; do
+        printf '\n/%s (%s, UKI)\n  protocol: efi\n  path: boot():/Aurora/limine/%s/linux.efi\n' "$name" "$k" "$k"
+      done
+    fi
+    if (( ! uki_only )); then
+      for k in "${kernels[@]}"; do
+        printf '\n/%s (%s)\n  protocol: linux\n  path: boot():/Aurora/limine/%s/Image\n' "$name" "$k" "$k"
+        printf '  module_path: boot():/Aurora/limine/%s/initramfs.img\n  cmdline: %s\n' "$k" "$cmdline"
+      done
+    fi
+    if [[ -n $grub_efi ]]; then
+      printf '\n/GRUB (previous boot menu)\n  protocol: efi\n  path: boot():%s\n' "$grub_efi"
+    fi
+  ) || fail "cannot prepare $conf"
+  printf '%s\n' "$menu" > "$conf.new" && sync "$conf.new" && mv -f "$conf.new" "$conf" ||
+    { rm -f "$conf.new"; fail "cannot write $conf"; }
+  sync -f "$ESP" || fail "cannot flush the new menu on $ESP"
+}
+
+# Only reclaim space under a menu we own, when every surviving entry already has a UKI.
+# A failed retry must still leave the old UKIs reachable, including after a power loss.
+can_reclaim() {
+  local k
+  (( uki_only )) || return 1
+  [[ $phase != switched || -s $ESP$grub_efi ]] || return 1
+  [[ -f $conf && $(head -n 1 "$conf") == "$HEADER" ]] || return 1
+  for k in "${kernels[@]}"; do
+    [[ -f $dir/$k/linux.efi && -s $dir/$k/linux.efi ]] || return 1
+    grep -Fxq "  path: boot():/Aurora/limine/$k/linux.efi" "$conf" || return 1
+  done
+}
+
+prune_copies() {
+  local d k
+  for k in "${kernels[@]}"; do
+    if (( uki_only )); then
+      rm -f "$dir/$k/Image" "$dir/$k/initramfs.img" || fail "cannot remove redundant copies for $k"
+    elif (( ! uki )); then
+      rm -f "$dir/$k/linux.efi" || fail "cannot remove old UKI for $k"
+    fi
+  done
+  for d in "$dir"/*; do
+    [[ -d $d && ! -L $d ]] || continue
+    k=${d##*/}
+    # FAT ignores case. Keep installed kernels even during an initramfs rebuild.
+    [[ -z ${installed[${k,,}]+x} ]] || continue
+    rm -f "$d/Image" "$d/initramfs.img" "$d/linux.efi" || fail "cannot prune $k"
+    rmdir --ignore-fail-on-non-empty "$d" || fail "cannot remove $d"
+  done
+}
+
+if ! room_for_copies; then
+  can_reclaim || fail "$shortage; $conf is unchanged"
+  publish_menu
+  prune_copies
+  room_for_copies || fail "$shortage after pruning; previous UKIs retained"
+fi
 
 for k in "${kernels[@]}"; do install -d "$dir/$k"; done
 for i in "${!src[@]}"; do put "${src[$i]}" "${dst[$i]}"; done
@@ -155,30 +256,7 @@ if [[ $phase == pending ]]; then
   install -d "$ESP/EFI/limine" && put "$limine_efi" "$ESP/EFI/limine/BOOTAA64.EFI" || fail "cannot write $ESP/EFI/limine/BOOTAA64.EFI"
 fi
 
-# Menu: GRUB's timeout and hidden style carry over.
-read -r timeout style < <(env -i PATH=/usr/bin:/bin "$BASH" -c '
-  [[ -r $1 ]] && . "$1"; for d in "$2"/*.cfg; do [[ -r $d ]] && . "$d"; done
-  printf "%s %s\n" "${GRUB_TIMEOUT:-5}" "${GRUB_TIMEOUT_STYLE:-menu}"' grub-defaults "$grub_cfg" "$grub_dropins")
-[[ $timeout =~ ^[0-9]+$ ]] || timeout=5
-name=$(. "$os_release" 2>/dev/null; printf '%s' "${NAME:-Linux}")
-{
-  printf '%s\n' "$HEADER"
-  printf 'timeout: %s\n' "$timeout"
-  [[ $style != hidden ]] || printf 'quiet: yes\n'
-  printf 'default_entry: 1\nremember_last_entry: no\n'
-  if (( uki )); then
-    for k in "${kernels[@]}"; do
-      printf '\n/%s (%s, UKI)\n  protocol: efi\n  path: boot():/Aurora/limine/%s/linux.efi\n' "$name" "$k" "$k"
-    done
-  fi
-  for k in "${kernels[@]}"; do
-    printf '\n/%s (%s)\n  protocol: linux\n  path: boot():/Aurora/limine/%s/Image\n' "$name" "$k" "$k"
-    printf '  module_path: boot():/Aurora/limine/%s/initramfs.img\n  cmdline: %s\n' "$k" "$cmdline"
-  done
-  if [[ -n $grub_efi ]]; then
-    printf '\n/GRUB (previous boot menu)\n  protocol: efi\n  path: boot():%s\n' "$grub_efi"
-  fi
-} > "$conf.new" && sync "$conf.new" && mv -f "$conf.new" "$conf" || { rm -f "$conf.new"; fail "cannot write $conf"; }
+publish_menu
 
 # In switched/native, refresh U-Boot's slot after the menu: in switched, the menu's GRUB entry already names the saved GRUB.
 if [[ $phase == switched || $phase == native ]]; then
@@ -186,17 +264,8 @@ if [[ $phase == switched || $phase == native ]]; then
   put "$limine_efi" "$ESP/EFI/BOOT/BOOTAA64.EFI"
 fi
 
-# UKIs the new menu no longer names: only now, so the old menu keeps working until the new one is in place.
-if (( ! uki )); then
-  for k in "${kernels[@]}"; do rm -f "$dir/$k/linux.efi"; done
-fi
-
-# Copies of kernels that are gone.
-for d in "$dir"/*/; do
-  [[ -d $d ]] || continue
-  k=$(basename "$d")
-  [[ " ${kernels[*]} " == *" $k "* ]] || find -P "$d" -depth -delete
-done
+# Only retire copies after publishing the menu that no longer references them.
+prune_copies
 
 # The vfat driver sets the FAT dirty bit while the ESP is mounted read-write; clear it.
 if (( clean )) && mountpoint -q "$ESP"; then
