@@ -307,11 +307,11 @@
   },
   "aurora-touchid-rearm": {
     "repository": "https://github.com/aurora-silicon/aurora-sep-userspace",
-    "commit": "9f762250c4edd43a7193955bfad346a1268cf93a",
+    "commit": "7e41e6c859bde45a6d96eaaeba15abd6f5ca7afb",
     "version": "1",
-    "source_url": "https://codeload.github.com/aurora-silicon/aurora-sep-userspace/tar.gz/9f762250c4edd43a7193955bfad346a1268cf93a",
-    "archive_root": "aurora-sep-userspace-9f762250c4edd43a7193955bfad346a1268cf93a",
-    "sha256": "744d1f50c5cde4a0826795008a65c0211174402a46cdb76e8a76df12e771bf5e"
+    "source_url": "https://codeload.github.com/aurora-silicon/aurora-sep-userspace/tar.gz/7e41e6c859bde45a6d96eaaeba15abd6f5ca7afb",
+    "archive_root": "aurora-sep-userspace-7e41e6c859bde45a6d96eaaeba15abd6f5ca7afb",
+    "sha256": "c579c499d5d867500c040576d0cc99b6aa7752ba3269a2b7154cb92ad8c919ce"
   },
   "aurora-fido": {
     "repository": "https://github.com/aurora-silicon/aurora-sep-userspace",
