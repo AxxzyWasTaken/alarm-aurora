@@ -148,6 +148,20 @@ class TreeValidationTests(unittest.TestCase):
     def test_complete_trees(self):
         validator.validate(self.trees, COMMIT)
 
+    def test_gcc_overlapping_driver_info_constants(self):
+        path = self.trees / '26.08/files/lib/libvulkan_asahi.so'
+        elf = path.read_bytes()[:20]
+        stamp = f'Mesa 27.0.0-devel (git-{COMMIT[:10]}), Borealis\0'.encode()
+        middle, end = stamp[16:32], stamp[-16:]
+        path.write_bytes(elf + stamp[:16] + middle + end)
+        validator.validate(self.trees, COMMIT)
+        for damaged in (middle[:-1] + b'X' + end, middle + b'X' + end[1:],
+                        middle + end[:3] + b'X' + end[4:], middle + end.replace(b'Borealis', b'OtherGPU'),
+                        middle, end, middle + bytes(16) + end):
+            with self.subTest(damaged=damaged), self.assertRaisesRegex(ValueError, 'driverInfo'):
+                path.write_bytes(elf + stamp[:16] + damaged)
+                validator.validate(self.trees, COMMIT)
+
     def test_aarch64_library_is_rejected(self):
         self.write(self.trees / '26.08/files/lib/dri/zink_dri.so', b'\x7fELF\x02\x01' + bytes(12) + struct.pack('<H', 183))
         with self.assertRaisesRegex(ValueError, 'not an x86-64'):

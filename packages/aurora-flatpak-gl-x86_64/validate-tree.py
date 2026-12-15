@@ -78,8 +78,13 @@ def validate_payload(root, commit):
     defaults = (root / 'share/drirc.d' / first_present(root / 'share/drirc.d', DEFAULTS_NAMES)).read_text()
     if 'hk_report_honeykrisp_driver_id' not in defaults:
         raise ValueError('GL payload lacks the DXVK/vkd3d driver-ID defaults')
+    driver = (root / 'lib' / vulkan_library).read_bytes()
     expected = f'(git-{commit[:10]}), Borealis'.encode()
-    if expected not in (root / 'lib' / vulkan_library).read_bytes():
+    # GCC 16 can copy the 45-byte driverInfo (including NUL) with
+    # 16-byte loads at offsets 0, 16 and 29. The latter two constants
+    # cover the whole stamp and must agree on the three shared digits.
+    overlapping = f'(git-{commit[:9]}{commit[6:10]}), Borealis\0'.encode()
+    if expected not in driver and overlapping not in driver:
         raise ValueError('GL driverInfo lacks the pinned commit and Borealis name')
     return icd
 
