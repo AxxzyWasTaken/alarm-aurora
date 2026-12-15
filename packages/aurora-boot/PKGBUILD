@@ -1,12 +1,12 @@
 pkgname=aurora-boot
 pkgver=20261018
-pkgrel=37
+pkgrel=39
 pkgdesc='Aurora Alarm boot integration'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/alarm-aurora'
-source=('90-aurora.conf' 'initialize-keyring' 'aurora-alarm-keyring.service' 'aurora-boot.hook' '80-aurora-image.preset' 'aurora-usb4.install' 'aurora-display.install' 'aurora-early-kms.install' 'aurora-early-kms' 'aurora-early-kms.service' '40-aurora-console.cfg' 'aurora-grub.hook' 'aurora-early-kms-wait' 'aurora-kms-handover.service' '45-aurora-mte.cfg' '10-aurora-kmod-static-nodes.conf' 'aurora-limine-migrate' 'aurora-limine-update' 'aurora-limine-cmdline' 'aurora-ubootvar' 'aurora-limine-oneshot' 'aurora-limine.hook' 'aurora-limine-confirm.service' 'aurora-limine.initcpio-post' 'aurora-lib-guard.install' 'aurora-lib-guard.hook' 'aurora-lib-guard' 'aurora-lib-guard.service' 'aurora-install-modules')
-sha256sums=('84e80967e32ea863aeea1f51e7edf07e8429f5b4dcafba8d58efc7a77bfcfbd7'
+source=('90-aurora.conf' 'initialize-keyring' 'aurora-alarm-keyring.service' 'aurora-boot.hook' '80-aurora-image.preset' 'aurora-usb4.install' 'aurora-display.install' 'aurora-early-kms.install' 'aurora-early-kms' 'aurora-early-kms.service' '40-aurora-console.cfg' 'aurora-grub.hook' 'aurora-early-kms-wait' 'aurora-kms-handover.service' '45-aurora-mte.cfg' '10-aurora-kmod-static-nodes.conf' 'aurora-limine-migrate' 'aurora-limine-update' 'aurora-limine-cmdline' 'aurora-ubootvar' 'aurora-limine-oneshot' 'aurora-limine.hook' 'aurora-limine-confirm.service' 'aurora-limine.initcpio-post' 'aurora-limine-check' 'aurora-lib-guard.install' 'aurora-lib-guard.hook' 'aurora-lib-guard' 'aurora-lib-guard.service' 'aurora-install-modules')
+sha256sums=('bef184d58f54e728a75ea857854543a960b802705d68bf9eaf1d7afdec2e2f34'
             '6acabc8e3aceb74725a82d4488ec81382bf77fe4baa86cb407a4014985837b66'
             'd1abff109369303df4e5ead2977d2642e0c13ce8a43a8841b97f9625aed6b59c'
             'b5882e90f035cf13f810645aab29280e875c3af86aa0caa04cb9a0efcd533106'
@@ -30,6 +30,7 @@ sha256sums=('84e80967e32ea863aeea1f51e7edf07e8429f5b4dcafba8d58efc7a77bfcfbd7'
             '055a09f4de9319bfb77b5cc0b752f2bd972520785aeacf13cb8725220cb5a523'
             'f616604c4f5f6f1951867fbf3cccf342dce831254432557b1f4ef074c316b170'
             'f8e12c35e54effc684f4004ead1c1f42fb683b15bc22ff3dba0bd5d7530be506'
+            'a63619b8f8fe4331db292dd57107be004d9f771c157903fcc71db1dabdb0b90c'
             'abdebcf5118d449c2447e67fe7e166d15a887e453ad3d45778f25c3aaf9a9263'
             'b5c9add9a4c45e7e31c7935752fafaa8e561a55e5cf04bdfca6c1c5d6c661fd5'
             '7d1615a1c53c32d9922d341590b03aaa61f6545085b9994c71f2d28c2abf6b38'
@@ -64,12 +65,13 @@ package() {
   install -Dm644 aurora-boot.hook "$pkgdir/usr/share/libalpm/hooks/95-aurora-boot.hook"
   # Limine: opt-in move from GRUB (aurora-limine-migrate), docs/limine-boot.md. GRUB stays installed.
   local f
-  for f in aurora-limine-migrate aurora-limine-update aurora-limine-cmdline aurora-ubootvar aurora-limine-oneshot; do
+  for f in aurora-limine-migrate aurora-limine-update aurora-limine-cmdline aurora-ubootvar aurora-limine-oneshot aurora-limine-check; do
     install -Dm755 "$f" "$pkgdir/usr/lib/aurora/$f"
   done
   install -d "$pkgdir/usr/bin"
   ln -s ../lib/aurora/aurora-limine-migrate "$pkgdir/usr/bin/aurora-limine-migrate"
   ln -s ../lib/aurora/aurora-limine-oneshot "$pkgdir/usr/bin/aurora-limine-oneshot"
+  ln -s ../lib/aurora/aurora-limine-check "$pkgdir/usr/bin/aurora-limine-check"
   # After 90-mkinitcpio-install and the 95-* hooks that rebuild the initramfs.
   install -Dm644 aurora-limine.hook "$pkgdir/usr/share/libalpm/hooks/99-aurora-limine.hook"
   # Also refresh the ESP copies after direct mkinitcpio -P runs outside pacman (e.g. aurora-initrd-keymap).

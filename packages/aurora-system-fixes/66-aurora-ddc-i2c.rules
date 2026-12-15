@@ -1,0 +1,9 @@
+# Grant the active desktop session read/write access to Apple DCP external
+# display DDC I2C buses so KDE PowerDevil and ddcutil can control external
+# monitor brightness without root privileges.
+#
+# Upstream 60-ddcutil-i2c.rules only matches PCI display-class adapters
+# (ATTRS{class}=="0x03*"), which misses platform apple-drm DDC buses.
+# Matching DRIVERS=="apple-drm" explicitly leaves internal SoC SMBus buses
+# (DRIVERS=="i2c-apple") restricted to root.
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", SUBSYSTEMS=="platform", DRIVERS=="apple-drm", TAG+="uaccess"

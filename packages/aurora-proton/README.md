@@ -86,12 +86,12 @@ the matching FEX Wine libraries (`libarm64ecfex.{dll,so}`,
 `libwow64fex.{dll,so}`) built from Aurora's FEX fork and its pinned submodules.
 Its complete corresponding source is published next to the package as the
 release asset
-[`aurora-proton-11.9-4-source.tar`](https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-4-source.tar):
+[`aurora-proton-11.9-5-source.tar`](https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-5-source.tar):
 this recipe with every file it uses (`build-ntdll.sh`, `build-fex-wine.sh`,
 `verify-proton.py`, `arm64x.py`, `prepare-proton.py`, `wine-sve-guard.patch`,
 `wine-pulse-cap-8ch.patch`, the vendored `e813ca57` reversal) and the exact upstream inputs (Valve Wine 981e2f0b,
 GE-Proton11-9's source tree, Wine-Staging 6cc805ea, Vulkan-Docs v1.4.357
-`vk.xml`/`video.xml`, and Aurora FEX 83f95809 plus its ten pinned submodules),
+`vk.xml`/`video.xml`, and Aurora FEX 5c4878c2 plus its ten pinned submodules),
 with a `SHA256SUMS` list. `makepkg` in the extracted directory rebuilds the
 package; it fetches only GE's binary release archive (used for ABI and thunk checks and
 downloaded by each user from GE's release page) and the pinned upstream
