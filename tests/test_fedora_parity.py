@@ -1,6 +1,5 @@
 """Guard source lockstep and exercise lifecycle behavior without a device."""
 import configparser
-import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -65,28 +64,29 @@ class ParityTests(unittest.TestCase):
         pkgbuild = (directory / 'PKGBUILD').read_text()
         self.assertIn('"$pkgdir/usr/lib/udev/rules.d/64-aurora-trackpad-clicks.rules"', pkgbuild)
 
-    def test_trackpads_with_kernel_palm_sizes_drop_the_libinput_threshold(self):
-        # One section for every board whose hid-magicmouse marks palms by tool
-        # area itself (the T6041 MacBook Pros); libinput sees only the board
-        # compatible, so the boards are matched by a glob.
-        directory = ROOT / 'packages' / 'aurora-system-fixes'
-        quirks = configparser.ConfigParser(interpolation=None)
-        quirks.optionxform = str
-        quirks.read_string((directory / '60-aurora-trackpad-palms.quirks').read_text())
-        self.assertEqual(len(quirks.sections()), 1)
-        section = dict(quirks[quirks.sections()[0]])
-        self.assertEqual(section, {
-            'MatchUdevType': 'touchpad', 'MatchName': 'Apple*MTP*', 'MatchVendor': '0x05AC',
-            'MatchDeviceTree': 'apple,j61[46]c', 'AttrPalmSizeThreshold': '0'})
-        board = section['MatchDeviceTree']
-        for compatible in ('apple,j614c', 'apple,j616c'):
-            self.assertTrue(fnmatch.fnmatchcase(compatible, board), compatible)
-        # J616s and K116s palms come from the contact class only; other boards report none.
-        for compatible in ('apple,j614s', 'apple,j616s', 'apple,j575c', 'apple,j700', 'apple,j314s'):
-            self.assertFalse(fnmatch.fnmatchcase(compatible, board), compatible)
-        recipe = (directory / 'PKGBUILD').read_text()
-        self.assertIn('install -Dm644 60-aurora-trackpad-palms.quirks '
-                      '"$pkgdir/usr/share/libinput/60-aurora-trackpad-palms.quirks"', recipe)
+    def test_trackpad_packages_leave_palm_policy_to_libinput(self):
+        packages = ROOT / 'packages'
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / 'pkg'
+            subprocess.run(['bash', '-ec', 'source PKGBUILD; pkgdir=$1; package',
+                            'bash', str(stage)], cwd=packages / 'aurora-system-fixes', check=True)
+            self.assertTrue((stage / 'usr/lib/udev/rules.d/64-aurora-trackpad-clicks.rules').is_file())
+            # Simulate the pinned Neo source release without fetching it.
+            recipe = packages / 'aurora-neo-platform-config' / 'PKGBUILD'
+            subprocess.run(['bash', '-ec', """
+                source "$1"
+                pkgdir=$2
+                mkdir "$pkgname-$_commit"
+                touch "$pkgname-$_commit/LICENSE"
+                cat > "$pkgname-$_commit/Makefile" <<'EOF'
+install:
+\tinstall -Dm644 LICENSE $(DESTDIR)/usr/share/libinput/60-aurora-neo-j700.quirks
+\tinstall -Dm644 LICENSE $(DESTDIR)/usr/lib/NetworkManager/conf.d/80-aurora-neo-mt7932.conf
+EOF
+                package
+            """, 'bash', str(recipe), str(stage)], cwd=tmp, check=True)
+            self.assertTrue((stage / 'usr/lib/NetworkManager/conf.d/80-aurora-neo-mt7932.conf').is_file())
+            self.assertEqual(list((stage / 'usr/share/libinput').glob('*.quirks')), [])
 
     def test_mission_control_key_opens_the_overview(self):
         # Same default as Fedora's aurora-platform-core: F3 (KEY_SCALE,

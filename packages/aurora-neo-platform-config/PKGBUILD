@@ -1,7 +1,7 @@
 pkgname=aurora-neo-platform-config
 pkgver=0.1.0
-pkgrel=4
-pkgdesc='Driver-scoped Aurora Neo NetworkManager and trackpad configuration'
+pkgrel=5
+pkgdesc='Driver-scoped Aurora Neo NetworkManager configuration'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/aurora-neo-platform-config'
@@ -13,5 +13,7 @@ check() { cd "$pkgname-$_commit"; sh tests/run.sh; }
 package() {
   cd "$pkgname-$_commit"
   make install DESTDIR="$pkgdir" PREFIX=/usr
+  # Older source releases disable the shared Apple palm threshold.
+  rm -f "$pkgdir/usr/share/libinput/60-aurora-neo-j700.quirks"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
