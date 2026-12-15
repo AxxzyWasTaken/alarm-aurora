@@ -41,7 +41,9 @@ vk_line() {
 env_vk_new="VK_DRIVER_FILES=$a64/vulkan/icd.d/aurora_icd.aarch64.json:$a64/vulkan/icd.d/asahi_icd.aarch64.json:$a64/vulkan/icd.d/lvp_icd.aarch64.json"
 env_vk_new_unmasked=$(vk_line aurora_icd.aarch64.json)
 env_vk_old=$(vk_line asahi_icd.aarch64.json)
-x86_icds="$x64/vulkan/icd.d/asahi_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
+x86_icds_new="$x64/vulkan/icd.d/aurora_icd.x86_64.json:$x64/vulkan/icd.d/asahi_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
+x86_icds_new_unmasked="$x64/vulkan/icd.d/aurora_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
+x86_icds_old="$x64/vulkan/icd.d/asahi_icd.x86_64.json:$x64/vulkan/icd.d/lvp_icd.x86_64.json"
 egl_native="__EGL_VENDOR_LIBRARY_FILENAMES=$a64/glvnd/egl_vendor.d/50_mesa.json"
 # Flatpak searches /app/lib before runtime extensions in ld.so.cache.
 # Prefer only Mesa's driver libraries, not the SDK's LLVM or unrelated DSOs.
@@ -53,7 +55,9 @@ egl_both="$egl_native:$x64/glvnd/egl_vendor.d/50_mesa.json"
 dri_both="$dri_native:$x64/lib/dri"
 env_thunks="FEX_THUNKGUESTLIBS=$x64/aurora/fex/GuestThunks"
 managed_vk=("$env_vk_new" "$env_vk_new_unmasked" "$env_vk_old"
-            "$env_vk_new:$x86_icds" "$env_vk_new_unmasked:$x86_icds" "$env_vk_old:$x86_icds")
+            "$env_vk_new:$x86_icds_new" "$env_vk_new_unmasked:$x86_icds_new" "$env_vk_old:$x86_icds_new"
+            "$env_vk_new:$x86_icds_new_unmasked" "$env_vk_new_unmasked:$x86_icds_new_unmasked" "$env_vk_old:$x86_icds_new_unmasked"
+            "$env_vk_new:$x86_icds_old" "$env_vk_new_unmasked:$x86_icds_old" "$env_vk_old:$x86_icds_old")
 
 repo_refs() {
   local d=$repo/refs/heads/runtime/$id/aarch64
@@ -89,12 +93,12 @@ is_shadow_mask_manifest() {
     grep -q '{' "$1" && grep -q '}' "$1"
 }
 
-# The VK_DRIVER_FILES line for the Mesa ICD the installed extensions ship.
-installed_vk_line() {
-  local refs ref location icd_dir aurora asahi
+# The Vulkan ICD manifest layout the installed extensions ship for an arch.
+installed_arch_icd_mode() {
+  local arch=$1 refs ref location icd_dir aurora asahi
   local has_masked=0 has_unmasked=0 has_old=0
   refs=$(installed_refs) || return 1
-  refs=$(grep "^runtime/$id/aarch64/" <<< "$refs") || return 1
+  refs=$(grep "^runtime/$id/$arch/" <<< "$refs") || return 1
   for ref in $refs; do
     location=$(flatpak info --system --show-location "$ref") || {
       echo "aurora-flatpak-gl: failed to locate installed runtime $ref" >&2
@@ -105,8 +109,8 @@ installed_vk_line() {
       return 1
     }
     icd_dir=$location/files/vulkan/icd.d
-    aurora=$icd_dir/aurora_icd.aarch64.json
-    asahi=$icd_dir/asahi_icd.aarch64.json
+    aurora=$icd_dir/aurora_icd.$arch.json
+    asahi=$icd_dir/asahi_icd.$arch.json
     if is_real_icd_manifest "$aurora" && is_shadow_mask_manifest "$asahi"; then
       has_masked=1
     elif is_real_icd_manifest "$aurora" && [ ! -e "$asahi" ]; then
@@ -119,15 +123,36 @@ installed_vk_line() {
     fi
   done
   if [ "$has_masked" -eq 1 ] && [ "$has_unmasked" -eq 0 ]; then
-    echo "$env_vk_new"
+    echo masked
   elif [ "$has_old" -eq 1 ] && [ "$has_masked" -eq 0 ] && [ "$has_unmasked" -eq 0 ]; then
-    echo "$env_vk_old"
+    echo old
   elif [ "$has_unmasked" -eq 1 ] && [ "$has_masked" -eq 0 ] && [ "$has_old" -eq 0 ]; then
-    echo "$env_vk_new_unmasked"
+    echo unmasked
   else
     echo "aurora-flatpak-gl: incompatible unmasked/legacy GL.aurora branches installed" >&2
     return 1
   fi
+}
+
+# The VK_DRIVER_FILES line for the Mesa ICD the installed extensions ship.
+installed_vk_line() {
+  local mode
+  mode=$(installed_arch_icd_mode aarch64) || return 1
+  case $mode in
+    masked) echo "$env_vk_new" ;;
+    old) echo "$env_vk_old" ;;
+    unmasked) echo "$env_vk_new_unmasked" ;;
+  esac
+}
+
+installed_x86_icds() {
+  local mode
+  mode=$(installed_arch_icd_mode x86_64) || return 1
+  case $mode in
+    masked) echo "$x86_icds_new" ;;
+    old) echo "$x86_icds_old" ;;
+    unmasked) echo "$x86_icds_new_unmasked" ;;
+  esac
 }
 
 remote_names() {
@@ -196,20 +221,23 @@ enable() {
   for ref in $(repo_refs); do
     install_ref "$remote" "$ref" || rc=1
   done
-  local line key env_vk env_egl=$egl_native env_dri=$dri_native
+  local line key env_vk env_x86_vk= env_egl=$egl_native env_dri=$dri_native
   local lines=() branches
   branches=$(x86_branches)
-  if [ -n "$branches" ] && ! enable_x86 "$remotes" "$branches"; then
-    # Keep the native paths and drop any packaged thunk left by a prior enable.
-    branches=
-    rc=1
-    if [ -f "$overrides" ] && grep -qxF "$env_thunks" "$overrides"; then
-      remove_overrides "$env_thunks" || return 1
+  if [ -n "$branches" ]; then
+    if ! enable_x86 "$remotes" "$branches" || ! env_x86_vk=$(installed_x86_icds); then
+      # Keep the native paths and drop any packaged thunk left by a prior enable.
+      branches=
+      env_x86_vk=
+      rc=1
+      if [ -f "$overrides" ] && grep -qxF "$env_thunks" "$overrides"; then
+        remove_overrides "$env_thunks" || return 1
+      fi
     fi
   fi
   if env_vk=$(installed_vk_line); then
     if [ -n "$branches" ]; then
-      env_vk="$env_vk:$x86_icds"
+      env_vk="$env_vk:$env_x86_vk"
       env_egl=$egl_both
       env_dri=$dri_both
       lines+=("$env_thunks")

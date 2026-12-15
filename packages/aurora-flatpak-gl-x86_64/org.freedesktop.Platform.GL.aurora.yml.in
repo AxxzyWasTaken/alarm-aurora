@@ -144,16 +144,21 @@ modules:
         MESA_GIT_SHA1_OVERRIDE: '@COMMIT@'
         PYTHONPATH: /usr/lib/x86_64-linux-gnu/GL/aurora/share/build-python
     build-commands:
-      - >-
-        meson setup tools --prefix=${FLATPAK_DEST} --buildtype=release -Db_ndebug=true
-        -Dplatforms=x11,wayland -Dgallium-drivers=asahi -Dvulkan-drivers=asahi
-        -Dvulkan-layers= -Dgallium-va=disabled -Dgallium-rusticl=false -Dteflon=false
-        -Dllvm=enabled -Dshared-llvm=enabled -Dspirv-tools=enabled -Dmicrosoft-clc=disabled
-        -Dbuild-tests=false -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled
-        -Dc_link_args=-L/usr/lib/x86_64-linux-gnu/GL/aurora/lib
-        -Dcpp_link_args=-L/usr/lib/x86_64-linux-gnu/GL/aurora/lib
-      - ninja -C tools src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc
-      - install -Dm755 -t ${FLATPAK_DEST}/share/build-tools tools/src/compiler/clc/mesa_clc tools/src/compiler/spirv/vtn_bindgen2 tools/src/asahi/clc/asahi_clc
+      - |
+        drv=asahi clc=src/asahi/clc/asahi_clc
+        if [ -d src/aurora/clc ]; then
+          drv=aurora
+          clc=src/aurora/clc/asahi_clc
+        fi
+        meson setup tools --prefix=${FLATPAK_DEST} --buildtype=release -Db_ndebug=true \
+          -Dplatforms=x11,wayland -Dgallium-drivers="$drv" -Dvulkan-drivers="$drv" \
+          -Dvulkan-layers= -Dgallium-va=disabled -Dgallium-rusticl=false -Dteflon=false \
+          -Dllvm=enabled -Dshared-llvm=enabled -Dspirv-tools=enabled -Dmicrosoft-clc=disabled \
+          -Dbuild-tests=false -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \
+          -Dc_link_args=-L/usr/lib/x86_64-linux-gnu/GL/aurora/lib \
+          -Dcpp_link_args=-L/usr/lib/x86_64-linux-gnu/GL/aurora/lib
+        ninja -C tools src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 "$clc"
+        install -Dm755 -t ${FLATPAK_DEST}/share/build-tools tools/src/compiler/clc/mesa_clc tools/src/compiler/spirv/vtn_bindgen2 "tools/$clc"
       - >-
         printf '%s\n' '[binaries]'
         "mesa_clc = '${FLATPAK_DEST}/share/build-tools/mesa_clc'"
@@ -177,8 +182,8 @@ modules:
       - --buildtype=release
       - -Db_ndebug=true
       - -Dplatforms=x11,wayland
-      - -Dgallium-drivers=asahi,zink
-      - -Dvulkan-drivers=asahi
+      - -Dgallium-drivers=aurora,zink
+      - -Dvulkan-drivers=aurora
       - -Dvulkan-layers=
       - -Dgallium-va=disabled
       - -Dgallium-rusticl=false
@@ -213,6 +218,10 @@ modules:
       # same file names as GL.default so ours take those slots.
       - mkdir -p ${FLATPAK_DEST}/vulkan ${FLATPAK_DEST}/glvnd
       - mv ${FLATPAK_DEST}/share/vulkan/icd.d ${FLATPAK_DEST}/vulkan/icd.d
+      - |
+        if [ -f "${FLATPAK_DEST}/vulkan/icd.d/aurora_icd.x86_64.json" ] && [ ! -e "${FLATPAK_DEST}/vulkan/icd.d/asahi_icd.x86_64.json" ]; then
+          printf '{"comment":"Masked by org.freedesktop.Platform.GL.aurora; Borealis is loaded via aurora_icd.x86_64.json."}\n' > "${FLATPAK_DEST}/vulkan/icd.d/asahi_icd.x86_64.json"
+        fi
       - mv ${FLATPAK_DEST}/share/glvnd/egl_vendor.d ${FLATPAK_DEST}/glvnd/egl_vendor.d
       - sed -i "s|\"libEGL_mesa.so.0\"|\"${FLATPAK_DEST}/lib/libEGL_mesa.so.0\"|" ${FLATPAK_DEST}/glvnd/egl_vendor.d/50_mesa.json
       - find ${FLATPAK_DEST}/lib -name '*.so*' -type f -exec strip --strip-unneeded {} +

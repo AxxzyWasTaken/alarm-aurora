@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""aurora-limine-check: check, without writing anything, that Aurora's Limine boots the kernel it should.
+
+On an install whose Limine aurora-limine-update keeps (ESP/Aurora/limine/state), it reads ESP/limine.conf
+and checks that the entry Limine boots by default is the one the updater would put first (linux-aurora,
+as a UKI on a Mac with a CTXR exec window), that the file it names is on the ESP, and that its kernel,
+initramfs, release and command line are the installed ones: the UKI's .linux and .initrd sections equal
+/boot/vmlinuz-<pkgbase> and /boot/initramfs-<pkgbase>.img, its .uname is the release whose
+/usr/lib/modules/<release>/pkgbase names the kernel, and /boot's kernel is that release's vmlinuz.
+It also checks Limine's EFI binary in U-Boot's slot. It reports a pending one-shot entry and a reboot
+that would change the running kernel.
+
+Run it as root after the first boot and after updates. Exit 0 when every check passes (warnings
+included), 1 when one fails, 2 on a usage error. An install that does not use Aurora's Limine (GRUB, or
+Omarchy's Limine) is skipped with exit 0; --require makes that a failure.
+"""
+import os
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+ESP = Path(os.environ.get('ESP', '/boot/efi'))
+LIB = Path(os.environ.get('AURORA_LIMINE_LIB', '/usr/lib/aurora'))
+BOOT = Path(os.environ.get('AURORA_LIMINE_BOOT', '/boot'))
+MODULES = Path(os.environ.get('AURORA_LIMINE_MODULES', '/usr/lib/modules'))
+LIMINE_EFI = Path(os.environ.get('AURORA_LIMINE_EFI', '/usr/share/limine/BOOTAA64.EFI'))
+OS_RELEASE = Path(os.environ.get('AURORA_LIMINE_OS_RELEASE', '/etc/os-release'))
+CMDLINE_TOOL = os.environ.get('AURORA_LIMINE_CMDLINE', str(LIB / 'aurora-limine-cmdline'))
+OMARCHY_GATE = Path(os.environ.get('AURORA_OMARCHY_LIMINE_GATE', '/var/lib/omarchy/limine.enabled'))
+MONITOR_FREE = Path(os.environ.get('AURORA_LIMINE_MONITOR_FREE', '/usr/share/aura/monitor-free'))
+COMPATIBLE = Path(os.environ.get('AURORA_LIMINE_COMPATIBLE', '/proc/device-tree/compatible'))
+RUNNING = os.environ.get('AURORA_LIMINE_RUNNING_RELEASE') or os.uname().release
+HEADER = '# Written by aurora-limine-update'
+
+failures = 0
+
+
+def say(kind, msg):
+    global failures
+    failures += kind == 'FAIL'
+    print(f'{kind}: {msg}')
+
+
+def ctxr_window():
+    """aurora-limine-update's ctxr_window: a monitor-free aura on an M3 or later (no devicetree: assume one)."""
+    import re
+    if not MONITOR_FREE.exists():
+        return False
+    try:
+        compat = COMPATIBLE.read_bytes().split(b'\0')
+    except OSError:
+        return True
+    pat = re.compile(rb'^apple,(t81[3-9a-f].|t8[2-9a-f]..|t60[4-9a-f].|t6[1-9a-f]..)$')
+    return any(pat.match(c) for c in compat)
+
+
+def kernels():
+    """The kernels aurora-limine-update lists, in its order: {pkgbase: release}, linux-aurora first."""
+    import re
+    found = {}
+    for f in sorted(MODULES.glob('*/pkgbase')):
+        try:
+            k = f.read_text().strip()
+        except OSError:
+            continue
+        if re.fullmatch(r'[A-Za-z0-9._+-]+', k) and (BOOT / f'vmlinuz-{k}').is_file() \
+                and (BOOT / f'initramfs-{k}.img').is_file():
+            found[k] = f.parent.name
+    order = sorted(found)
+    if 'linux-aurora' in order:
+        order.remove('linux-aurora')
+        order.insert(0, 'linux-aurora')
+    return {k: found[k] for k in order}
+
+
+def parse_conf(text):
+    """limine.conf as (globals, [(title, {key: value})]); top-level entries only."""
+    glob, entries, nested = {}, [], 0
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith('#'):
+            continue
+        if s.startswith('//'):
+            nested += 1
+            continue
+        if s.startswith('/') or s.startswith('+/'):
+            entries.append((s.lstrip('+'), {}))
+            continue
+        if ':' in s:
+            key, value = (p.strip() for p in s.split(':', 1))
+            (entries[-1][1] if entries else glob)[key] = value
+    return glob, entries, nested
+
+
+def pe_sections(data):
+    """{name: bytes} of a PE image's sections, or None if it is not one."""
+    if len(data) < 0x40 or data[:2] != b'MZ':
+        return None
+    pe = struct.unpack_from('<I', data, 0x3c)[0]
+    if data[pe:pe + 4] != b'PE\0\0' or pe + 24 > len(data):
+        return None
+    count, optional = struct.unpack_from('<H', data, pe + 6)[0], struct.unpack_from('<H', data, pe + 20)[0]
+    table, out = pe + 24 + optional, {}
+    for i in range(count):
+        raw = data[table + 40 * i: table + 40 * (i + 1)]
+        if len(raw) < 40:
+            return None
+        name = raw[:8].rstrip(b'\0').decode('ascii', 'replace')
+        vsize, _, rawsize, ptr = struct.unpack_from('<IIII', raw, 8)
+        out[name] = data[ptr: ptr + min(vsize, rawsize) if vsize else ptr + rawsize]
+    return out
+
+
+def esp_path(value):
+    if not value.startswith('boot():/'):
+        return None
+    return ESP / value[len('boot():/'):]
+
+
+def same(path, data):
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
+
+
+def main(argv):
+    require = False
+    for a in argv:
+        if a == '--require':
+            require = True
+        else:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+    skip = 'FAIL' if require else 'skip'
+    if OMARCHY_GATE.exists():
+        say(skip, f'Omarchy owns Limine ({OMARCHY_GATE}); check it with its own tools')
+        return 1 if failures else 0
+    state_file = ESP / 'Aurora/limine/state'
+    try:
+        phase = state_file.read_text().strip()
+    except PermissionError:
+        say('FAIL', f'cannot read {state_file}: run as root')
+        return 1
+    except OSError:
+        say(skip, f'no {state_file}: this install does not boot Aurora\'s Limine')
+        return 1 if failures else 0
+    if phase not in ('pending', 'switched', 'native'):
+        say('FAIL', f'unknown state {phase!r} in {state_file}')
+        return 1
+    say('ok', f'state {phase}')
+
+    conf_file = ESP / 'limine.conf'
+    try:
+        text = conf_file.read_text()
+    except OSError as e:
+        say('FAIL', f'cannot read {conf_file}: {e.strerror}')
+        return 1
+    if not text.startswith(HEADER):
+        say('warn', f'{conf_file} was not written by aurora-limine-update; it replaces the menu at the next update')
+    glob, entries, nested = parse_conf(text)
+    if nested:
+        say('warn', f'{conf_file} has {nested} nested entries; only top-level entries are checked')
+    if glob.get('remember_last_entry', 'no').lower() in ('yes', 'true'):
+        say('warn', 'remember_last_entry is on: the entry booted last, not default_entry, boots next')
+    try:
+        default = int(glob.get('default_entry', '1'))
+    except ValueError:
+        say('FAIL', f'default_entry {glob["default_entry"]!r} is not a number')
+        return 1
+    if not 1 <= default <= len(entries):
+        say('FAIL', f'default_entry {default} names no entry ({len(entries)} in {conf_file})')
+        return 1
+    title, entry = entries[default - 1]
+
+    ks = kernels()
+    if not ks:
+        say('FAIL', 'no installed kernel with /boot/vmlinuz-* and /boot/initramfs-*.img')
+        return 1
+    k, release = next(iter(ks.items()))
+    try:
+        name = next((l.split('=', 1)[1].strip().strip('"\'') for l in OS_RELEASE.read_text().splitlines()
+                     if l.startswith('NAME=')), 'Linux')
+    except OSError:
+        name = 'Linux'
+    uki = ctxr_window()
+    want = f'/{name} ({k}, UKI)' if uki else f'/{name} ({k})'
+    if title != want:
+        say('FAIL', f'default entry {default} is {title!r}; aurora-limine-update puts {want!r} first')
+        return 1
+    say('ok', f'default entry {default}: {title}')
+
+    vmlinuz, initramfs = BOOT / f'vmlinuz-{k}', BOOT / f'initramfs-{k}.img'
+    kernel, initrd = vmlinuz.read_bytes(), initramfs.read_bytes()
+    try:
+        cmdline = subprocess.run([CMDLINE_TOOL], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        cmdline = None
+        say('warn', 'aurora-limine-cmdline gives no command line; the entry\'s is not compared')
+    protocol, target = entry.get('protocol', ''), esp_path(entry.get('path', ''))
+    if target is None:
+        say('FAIL', f'{title}: path {entry.get("path")!r} is not on the boot partition (boot():/)')
+        return 1
+    try:
+        data = target.read_bytes()
+    except OSError:
+        data = b''
+    if not data:
+        say('FAIL', f'{title}: {target} is missing or empty')
+        return 1
+    if uki and protocol != 'efi':
+        say('FAIL', f'{title}: protocol {protocol!r}; under a CTXR window the kernel must boot as a UKI (efi)')
+    elif protocol == 'efi':
+        sections = pe_sections(data)
+        if sections is None or '.linux' not in sections:
+            say('FAIL', f'{target} is not a UKI (no PE .linux section)')
+            return 1
+        uname = sections.get('.uname', b'').decode('utf-8', 'replace').strip('\0\n')
+        checks = [
+            (sections['.linux'] == kernel, f'.linux is {vmlinuz}', f'.linux differs from {vmlinuz}: stale UKI'),
+            (sections.get('.initrd') == initrd, f'.initrd is {initramfs}', f'.initrd differs from {initramfs}: stale UKI'),
+            (uname == release, f'.uname {uname}', f'.uname {uname!r}, but {k} is release {release}: stale UKI'),
+        ]
+        for good, ok, bad in checks:
+            say('ok' if good else 'FAIL', ok if good else bad)
+        if cmdline is not None:
+            line = sections.get('.cmdline', b'').decode('utf-8', 'replace').strip('\0\n').strip()
+            say('ok' if line == cmdline else 'FAIL',
+                'command line current' if line == cmdline else f'.cmdline {line!r} is not the current {cmdline!r}')
+        say('ok', f'{target} ({len(data)} bytes)')
+    elif protocol == 'linux':
+        module = esp_path(entry.get('module_path', ''))
+        say('ok' if data == kernel else 'FAIL', f'{target} is {vmlinuz}' if data == kernel else f'{target} differs from {vmlinuz}: stale copy')
+        good = module is not None and same(module, initrd)
+        say('ok' if good else 'FAIL', f'{module} is {initramfs}' if good else f'module_path {entry.get("module_path")!r} is not {initramfs}')
+        if cmdline is not None:
+            line = entry.get('cmdline', '')
+            say('ok' if line == cmdline else 'FAIL',
+                'command line current' if line == cmdline else f'cmdline {line!r} is not the current {cmdline!r}')
+    else:
+        say('FAIL', f'{title}: unknown protocol {protocol!r}')
+
+    # The package side: /boot's kernel is the one its release installed.
+    mod_vmlinuz = MODULES / release / 'vmlinuz'
+    if mod_vmlinuz.is_file():
+        good = same(mod_vmlinuz, kernel)
+        say('ok' if good else 'FAIL', f'{vmlinuz} is {release}\'s vmlinuz' if good
+            else f'{vmlinuz} differs from {mod_vmlinuz}: /boot is stale')
+    else:
+        say('warn', f'no {mod_vmlinuz} to compare /boot\'s kernel with')
+    try:
+        owner = subprocess.run(['pacman', '-Qqo', str(MODULES / release)], capture_output=True, text=True)
+        if owner.returncode == 0:
+            pkgs = owner.stdout.split()
+            say('ok' if k in pkgs else 'warn', f'{MODULES / release} belongs to {" ".join(pkgs)}')
+        else:
+            say('warn', f'no package owns {MODULES / release}')
+    except OSError:
+        pass
+    if RUNNING != release:
+        say('info', f'running {RUNNING}; the next default boot starts {release}')
+
+    # Limine itself, in U-Boot's slot (or beside GRUB while the move is pending).
+    slot = ESP / ('EFI/limine/BOOTAA64.EFI' if phase == 'pending' else 'EFI/BOOT/BOOTAA64.EFI')
+    try:
+        current = LIMINE_EFI.read_bytes()
+    except OSError:
+        say('warn', f'no {LIMINE_EFI} to compare {slot} with')
+    else:
+        good = same(slot, current)
+        say('ok' if good else 'FAIL', f'{slot} is {LIMINE_EFI}' if good else f'{slot} is not {LIMINE_EFI}')
+
+    for t, e in entries:
+        p = esp_path(e.get('path', ''))
+        if p is not None and not (p.is_file() and p.stat().st_size):
+            say('warn', f'entry {t!r}: {p} is missing or empty')
+    store = ESP / 'ubootefi.var'
+    if store.is_file():
+        try:
+            shot = subprocess.run([sys.executable, str(LIB / 'aurora-ubootvar'), '--store', str(store), 'oneshot', 'get'],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+            if shot:
+                say('info', f'one-shot entry {shot} boots next, once')
+        except (OSError, subprocess.CalledProcessError):
+            say('warn', f'cannot read the one-shot entry from {store}')
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

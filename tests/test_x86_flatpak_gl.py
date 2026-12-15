@@ -89,10 +89,15 @@ class ManifestTests(unittest.TestCase):
     def test_x86_drivers_link_no_llvm_and_live_under_the_x86_prefix(self):
         text = (X86 / 'org.freedesktop.Platform.GL.aurora.yml.in').read_text()
         self.assertNotIn('aarch64-linux-gnu', text)
+        clc = text[text.index('  - name: mesa-clc\n'):text.index('  - name: mesa\n')]
+        self.assertIn('if [ -d src/aurora/clc ]; then', clc)
+        self.assertIn('clc=src/aurora/clc/asahi_clc', clc)
         mesa = text[text.index('  - name: mesa\n'):]
-        for option in ('-Dllvm=disabled', '-Dgallium-drivers=asahi,zink', '-Dvulkan-drivers=asahi',
+        for option in ('-Dllvm=disabled', '-Dgallium-drivers=aurora,zink', '-Dvulkan-drivers=aurora',
                        '-Dmesa-clc=system', '-Dprecomp-compiler=system'):
             self.assertIn('      - ' + option + '\n', mesa)
+        self.assertIn('aurora_icd.x86_64.json', mesa)
+        self.assertIn('asahi_icd.x86_64.json', mesa)
         self.assertNotIn('libLLVM', mesa)
         self.assertIn('  - /share/build-tools\n', text)
         self.assertIn('prefix: /usr/lib/x86_64-linux-gnu/GL/aurora\n', text)
@@ -162,6 +167,36 @@ class TreeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'guest vDSO thunk'):
             validator.validate(self.trees, COMMIT)
 
+    def rename_branch_to_aurora(self, branch):
+        root = self.trees / branch / 'files'
+        (root / 'lib/libvulkan_asahi.so').rename(root / 'lib/libvulkan_aurora.so')
+        elf = b'\x7fELF\x02\x01' + bytes(12) + struct.pack('<H', 62)
+        self.write(root / 'lib/dri/aurora_dri.so', elf)
+        self.write(root / 'vulkan/icd.d/asahi_icd.x86_64.json',
+                   json.dumps({'comment': 'Masked by org.freedesktop.Platform.GL.aurora'}) + '\n')
+        self.write(root / 'vulkan/icd.d/aurora_icd.x86_64.json', json.dumps(
+            {'ICD': {'library_path': validator.PREFIX + 'lib/libvulkan_aurora.so'}}))
+        (root / 'share/drirc.d/00-hk-defaults.conf').rename(
+            root / 'share/drirc.d/00-borealis-defaults.conf')
+
+    def test_new_aurora_names_and_shadow_mask(self):
+        for branch in validator.BRANCHES:
+            self.rename_branch_to_aurora(branch)
+        self.assertEqual(validator.validate(self.trees, COMMIT), 'aurora_icd.x86_64.json')
+
+    def test_new_aurora_names_require_shadow_mask_and_matching_branches(self):
+        self.rename_branch_to_aurora('26.08')
+        with self.assertRaisesRegex(ValueError, 'disagree on the Vulkan ICD name'):
+            validator.validate(self.trees, COMMIT)
+        self.rename_branch_to_aurora('25.08')
+        (self.trees / '25.08/files/vulkan/icd.d/asahi_icd.x86_64.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'shadow mask'):
+            validator.validate(self.trees, COMMIT)
+        self.write(self.trees / '25.08/files/vulkan/icd.d/asahi_icd.x86_64.json',
+                   json.dumps({'ICD': {'library_path': 'libvulkan_aurora.so'}}))
+        with self.assertRaisesRegex(ValueError, 'without defining an ICD'):
+            validator.validate(self.trees, COMMIT)
+
     def test_aarch64_runtime_is_rejected(self):
         path = self.trees / '25.08/metadata'
         path.write_text(path.read_text().replace('/x86_64/', '/aarch64/'))
@@ -175,7 +210,11 @@ case $1 in
   remotes) [ ! -f "$TEST_REMOTES" ] || cat "$TEST_REMOTES" ;;
   remote-add) printf '%s\n' "${@: -2:1}" >> "$TEST_REMOTES" ;;
   list) printf '%s\n' org.freedesktop.Platform.GL.aurora/aarch64/26.08 org.freedesktop.Platform.GL.aurora/x86_64/26.08 ;;
-  info) printf '%s\n' "$TEST_NATIVE_DEPLOY" ;;
+  info)
+    case ${@: -1} in
+      */x86_64/*) printf '%s\n' "$TEST_X86_DEPLOY" ;;
+      *) printf '%s\n' "$TEST_NATIVE_DEPLOY" ;;
+    esac ;;
   override)
     line=${3#--env=}
     if [ -f "$TEST_OVERRIDES" ]; then
@@ -207,6 +246,11 @@ class HelperTests(unittest.TestCase):
         icd_dir.mkdir(parents=True)
         (icd_dir / 'asahi_icd.aarch64.json').write_text(
             '{"file_format_version":"1.0.0","ICD":{"library_path":"libvulkan_asahi.so"}}')
+        x86_deploy = root / 'x86-deploy'
+        x86_icd_dir = self.x86_icds = x86_deploy / 'files/vulkan/icd.d'
+        x86_icd_dir.mkdir(parents=True)
+        (x86_icd_dir / 'asahi_icd.x86_64.json').write_text(
+            '{"file_format_version":"1.0.0","ICD":{"library_path":"libvulkan_asahi.so"}}')
         tree = self.trees / '26.08'
         (tree / 'files').mkdir(parents=True)
         (tree / 'files/.aurora-mesa-commit').write_text(COMMIT)
@@ -225,7 +269,8 @@ class HelperTests(unittest.TestCase):
                     'AURORA_FLATPAK_GL_REPO': str(repo),
                     'AURORA_FLATPAK_GL_OVERRIDES': str(self.overrides),
                     'TEST_LOG': str(self.log), 'TEST_OVERRIDES': str(self.overrides),
-                    'TEST_NATIVE_DEPLOY': str(deploy), 'TEST_REMOTES': str(root / 'remotes')}
+                    'TEST_NATIVE_DEPLOY': str(deploy), 'TEST_X86_DEPLOY': str(x86_deploy),
+                    'TEST_REMOTES': str(root / 'remotes')}
 
     def run_helper(self, action):
         return subprocess.run(['bash', str(self.helper), action], env=self.env).returncode
@@ -283,6 +328,35 @@ class HelperTests(unittest.TestCase):
         self.assertEqual([Path(path).name for path in values['VK_DRIVER_FILES'].split(':')],
                          ['aurora_icd.aarch64.json', 'asahi_icd.aarch64.json',
                           'lvp_icd.aarch64.json', 'asahi_icd.x86_64.json',
+                          'lvp_icd.x86_64.json'])
+        self.assertEqual(self.run_helper('disable'), 0)
+        self.assertFalse(self.overrides.exists())
+
+    def test_x86_aurora_masked_and_unmasked_icds(self):
+        (self.fex / 'GuestThunks').mkdir(parents=True)
+        (self.fex / 'FEX').touch(mode=0o755)
+        (self.fex / 'GuestThunks/libVDSO-guest.so').touch()
+        native_legacy = self.native_icds / 'asahi_icd.aarch64.json'
+        (self.native_icds / 'aurora_icd.aarch64.json').write_text(
+            native_legacy.read_text().replace('libvulkan_asahi.so', 'libvulkan_aurora.so'))
+        native_legacy.write_text('{"comment":"legacy manifest mask"}')
+        x86_legacy = self.x86_icds / 'asahi_icd.x86_64.json'
+        (self.x86_icds / 'aurora_icd.x86_64.json').write_text(
+            x86_legacy.read_text().replace('libvulkan_asahi.so', 'libvulkan_aurora.so'))
+        x86_legacy.write_text('{"comment":"legacy manifest mask"}')
+        self.assertEqual(self.run_helper('enable'), 0)
+        values = dict(line.split('=', 1) for line in self.overrides.read_text().splitlines())
+        self.assertEqual([Path(path).name for path in values['VK_DRIVER_FILES'].split(':')],
+                         ['aurora_icd.aarch64.json', 'asahi_icd.aarch64.json',
+                          'lvp_icd.aarch64.json', 'aurora_icd.x86_64.json',
+                          'asahi_icd.x86_64.json', 'lvp_icd.x86_64.json'])
+        # Unmasked x86_64 aurora_icd omits asahi_icd.x86_64.json so GL.default is not duplicated.
+        x86_legacy.unlink()
+        self.assertEqual(self.run_helper('enable'), 0)
+        values = dict(line.split('=', 1) for line in self.overrides.read_text().splitlines())
+        self.assertEqual([Path(path).name for path in values['VK_DRIVER_FILES'].split(':')],
+                         ['aurora_icd.aarch64.json', 'asahi_icd.aarch64.json',
+                          'lvp_icd.aarch64.json', 'aurora_icd.x86_64.json',
                           'lvp_icd.x86_64.json'])
         self.assertEqual(self.run_helper('disable'), 0)
         self.assertFalse(self.overrides.exists())
