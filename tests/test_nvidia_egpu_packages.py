@@ -52,6 +52,10 @@ class NvidiaEgpuPackageTests(unittest.TestCase):
         self.assertIn('ioremap_np', patch)
         self.assertIn('remap_pfn_range_offset', patch)
         self.assertIn('RM_PAGE_SIZE', patch)
+        patch2 = (ROOT / 'packages/nvidia-open-aurora-dkms/0002-nvidia-drm-avoid-mode-config-mutex-deadlock-on-master-drop.patch').read_text()
+        self.assertIn('DRM_MODESET_LOCK_ALL_BEGIN', patch2)
+        self.assertIn('DRM_MODESET_LOCK_ALL_END', patch2)
+        self.assertIn('cp_event_pending', patch2)
 
 
 if __name__ == '__main__':

@@ -24,7 +24,8 @@ class UserDefaults(unittest.TestCase):
             f'LD_LIBRARY_PATH={gl.PRIORITY}\n'
             f'LIBGL_DRIVERS_PATH={gl.GL}/aurora/lib/dri:{gl.GL}/lib/dri\n'
             f'__EGL_VENDOR_LIBRARY_FILENAMES={gl.GL}/glvnd/egl_vendor.d/50_mesa.json\n'
-            f'VK_DRIVER_FILES={gl.GL}/vulkan/icd.d/aurora_icd.aarch64.json\n')
+            f'VK_DRIVER_FILES={gl.GL}/vulkan/icd.d/aurora_icd.aarch64.json\n'
+            'FEX_THUNKGUESTLIBS=/usr/lib/x86_64-linux-gnu/GL/aurora/fex/GuestThunks\n')
 
     def override(self, args, check):
         self.assertTrue(check)
@@ -43,7 +44,7 @@ class UserDefaults(unittest.TestCase):
         self.start()
         self.start()
         self.assertEqual(set(gl.environment(self.user.read_text())), set(gl.KEYS))
-        self.assertEqual(len(self.user.read_text().splitlines()), 5)
+        self.assertEqual(len(self.user.read_text().splitlines()), 6)
         self.system.unlink()
         self.start()
         self.assertFalse(self.user.exists())
@@ -55,7 +56,7 @@ class UserDefaults(unittest.TestCase):
         self.user.write_text(original)
         self.start()
         self.assertEqual(set(gl.environment(self.state_as_environment())),
-                         {'LIBGL_DRIVERS_PATH', '__EGL_VENDOR_LIBRARY_FILENAMES'})
+                         {'LIBGL_DRIVERS_PATH', '__EGL_VENDOR_LIBRARY_FILENAMES', 'FEX_THUNKGUESTLIBS'})
         self.user.write_text(self.user.read_text().replace(gl.GL + '/aurora/lib/dri', '/edited'))
         gl.sync(self.user, self.state, None)
         self.assertTrue(self.user.read_text().startswith(original))

@@ -106,6 +106,31 @@ class PublicationTests(unittest.TestCase):
                 self.commit()
                 self.assertEqual(self.eligible(), others | {'alarm-mesa-aurora-fex-guest'})
 
+    def test_x86_flatpak_builder_only_invalidates_x86_flatpak(self):
+        pkg = self.root / 'packages/aurora-flatpak-gl-x86_64/PKGBUILD'
+        pkg.parent.mkdir()
+        pkg.write_text('pkgver=1\n')
+        for path in module.FLATPAK_GL_X86_INPUTS:
+            helper = self.root / path
+            helper.parent.mkdir(parents=True, exist_ok=True)
+            helper.write_text('unchanged\n')
+        self.commit()
+        self.metadata['head_sha'] = self.git('rev-parse', 'HEAD')
+        others = {'alarm-linux-aurora', 'alarm-firstboot', 'alarm-mesa'}
+        self.assertEqual(self.eligible(), others | {'alarm-aurora-flatpak-gl-x86_64'})
+        for path in module.FLATPAK_GL_X86_INPUTS:
+            with self.subTest(path=path):
+                helper = self.root / path
+                helper.write_text('changed\n')
+                self.commit()
+                self.assertEqual(self.eligible(), others)
+                helper.unlink()
+                self.commit()
+                self.assertEqual(self.eligible(), others)
+                helper.write_text('unchanged\n')
+                self.commit()
+                self.assertEqual(self.eligible(), others | {'alarm-aurora-flatpak-gl-x86_64'})
+
     def test_conditional_pgp_block_only_invalidates_recipes_with_pgp_keys(self):
         before = (
             '#!/bin/bash\n'

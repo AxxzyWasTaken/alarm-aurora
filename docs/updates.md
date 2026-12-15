@@ -200,6 +200,11 @@ The old manual inputs still work: `publish.yml -f build-run='<ids>' -f release-t
   sequenced behind the repository variable `STABLE_REQUIRE_RELEASE_TAGS=true` until `aurora-silicon/linux`
   publishes its first `aurora-stable/v*` tag (every `stable` deploy still requires `stable-promotion`
   environment approval).
+- `fex-emu` snapshots `glibc`, `gcc-libs` (`libstdc++`, `libgcc_s`), `fmt` (`libfmt`), `xxhash`
+  (`libxxhash`), and the other shared libraries FEX links from the build root into
+  `/usr/lib/x86_64-linux-gnu/GL/aurora/fex` (via `fex-bundle`) so FEX starts inside x86_64 Flatpak
+  sandboxes too. Rebuild `fex-emu` (bump `pkgrel`) whenever Arch Linux ARM updates `glibc`,
+  `gcc-libs`, `fmt`, or `xxhash`, including security fixes.
 
 ## Edge
 

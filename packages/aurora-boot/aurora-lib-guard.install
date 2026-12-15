@@ -1,0 +1,24 @@
+#!/bin/bash
+# mkinitcpio install hook for aurora-lib-guard (supports both busybox and systemd initrds).
+build() {
+    add_binary sh
+    add_binary cp
+    add_binary rm
+    add_binary ln
+    add_binary mount
+    add_binary sync
+    add_file /usr/libexec/aurora/aurora-lib-guard
+
+    if [ -f /etc/initcpio/hooks/aurora-lib-guard ] || [ -f /usr/lib/initcpio/hooks/aurora-lib-guard ]; then
+        add_runscript
+    fi
+
+    if [ -f /usr/lib/aurora/initrd/aurora-lib-guard.service ]; then
+        add_file /usr/lib/aurora/initrd/aurora-lib-guard.service /usr/lib/systemd/system/aurora-lib-guard.service
+        add_symlink /usr/lib/systemd/system/initrd.target.wants/aurora-lib-guard.service ../aurora-lib-guard.service
+    fi
+}
+
+help() {
+    echo 'Auto-repair clobbered usrmerge symlinks (/lib -> usr/lib, etc.) before switch_root.'
+}

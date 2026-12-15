@@ -11,6 +11,11 @@ Target = usr/libexec/aurora/aurora-early-kms
 Target = usr/lib/aurora/initrd/aurora-early-kms.service
 Target = usr/lib/systemd/system/systemd-tmpfiles-setup-dev.service.d/10-aurora-kmod-static-nodes.conf
 
+Target = usr/lib/initcpio/install/aurora-lib-guard
+Target = usr/lib/initcpio/hooks/aurora-lib-guard
+Target = usr/libexec/aurora/aurora-lib-guard
+Target = usr/lib/aurora/initrd/aurora-lib-guard.service
+
 [Action]
 Description = Updating the Aurora initramfs...
 When = PostTransaction

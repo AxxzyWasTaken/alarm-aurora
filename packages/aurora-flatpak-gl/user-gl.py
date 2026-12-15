@@ -10,7 +10,8 @@ import tempfile
 
 GL = '/usr/lib/aarch64-linux-gnu/GL'
 PRIORITY = GL + '/aurora/lib/mesa:/app/lib'
-KEYS = ('LD_LIBRARY_PATH', 'LIBGL_DRIVERS_PATH', '__EGL_VENDOR_LIBRARY_FILENAMES', 'VK_DRIVER_FILES')
+KEYS = ('LD_LIBRARY_PATH', 'LIBGL_DRIVERS_PATH', '__EGL_VENDOR_LIBRARY_FILENAMES', 'VK_DRIVER_FILES',
+        'FEX_THUNKGUESTLIBS')
 
 
 def environment(text):

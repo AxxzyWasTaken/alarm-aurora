@@ -1,8 +1,8 @@
 pkgname=aurora-flatpak-gl
 epoch=1
-pkgver=27.0.0_devel.202612142314.b1866b40098
-pkgrel=1
-pkgdesc='Aurora Mesa Flatpak GL extension for Freedesktop 25.08 and 26.08'
+pkgver=27.0.0_devel.202612150338.e3d005e4749
+pkgrel=2
+pkgdesc='Aurora Mesa Flatpak GL extension for Freedesktop 25.08 and 26.08 (aarch64, and x86_64 apps under FEX)'
 arch=('aarch64')
 url='https://github.com/aurora-silicon/alarm-aurora'
 license=('MIT')
@@ -11,12 +11,29 @@ makedepends=('flatpak-builder' 'dbus' 'python')
 options=('!strip' '!debug')
 install=aurora-flatpak-gl.install
 backup=('etc/profile.d/aurora-flatpak-gl.sh')
-_commit=b1866b40098ce17927a7673756095c72dc4e79dd
-_sha256=afcdc5b434977463ef8a7a9aa86a91c7476e3ec14e9fd8d5d402b44242403910
+_commit=e3d005e4749b3336b3470c4c810d1fe2f87344bd
+_sha256=c4bee6d04abe7c127fc03d38cf64f1fce0cde3c71670fc272a735ac6265f3592
 source=(aurora-flatpak-gl 60-aurora-flatpak-gl.conf aurora-flatpak-gl.sh
         build-extension.sh org.freedesktop.Platform.GL.aurora.yml.in validate-repo.sh validate-repository.py LICENSE
-        user-gl.py aurora-flatpak-gl-user.service)
-sha256sums=('604b9056115f876405bed017bfecb8185d0243815ef119931aeb0ab5442a2028' '32cf9c71aef5f13664369f299a2872835302410fd1a03ddca2a13a87879357b3' 'e193fb70d360d81729615a18e9eb08dd715839f78767d82fde218727b1ca49f2' '2536436f3dce9d1e42277432c6c55295d3dae7b28388f4a919824806044a220d' '4c52b0a3452bfc6ec08c0ed38a93d307077403bd81da081201f63ef449875d6f' 'da14ca864bda4cb8f1e7b10f8f2b08527fb5761b89ed848b336a284ea53843c7' 'd2aa7cec780195b1c5791f5d3f2592c4ecd853e5bec14e7b8768e43eab76642c' '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9' 'e7e93c68a03c8f25cccbe9edcec5ab87a2a062b09d2c782ec64776a424367ba3' '9e4c24f1a3481f0110e5c0bb49d4cb948ce737ce17155b7e4f4b59edacc3f6a5')
+        user-gl.py aurora-flatpak-gl-user.service
+        70-aurora-flatpak-gl-x86_64.hook aurora-flatpak-x86-exports aurora-flatpak-x86-exports.path
+        aurora-flatpak-x86-exports.service 61-aurora-flatpak-x86-exports zz-aurora-flatpak-x86-exports.sh)
+sha256sums=('2edcbcbc7f17bcafb04c554333ead98531bb76ed1994d5d35f7d1df89f0d010a'
+            '32cf9c71aef5f13664369f299a2872835302410fd1a03ddca2a13a87879357b3'
+            'e193fb70d360d81729615a18e9eb08dd715839f78767d82fde218727b1ca49f2'
+            '2536436f3dce9d1e42277432c6c55295d3dae7b28388f4a919824806044a220d'
+            'cc2274f767e8f15413b553e08ec16beb9e1be1069102b6e9d1711caa2c0e7d0e'
+            'da14ca864bda4cb8f1e7b10f8f2b08527fb5761b89ed848b336a284ea53843c7'
+            '744d82273dd097a72238ce1700822a4deb27465eb623acdbd535e439cd30a310'
+            '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9'
+            'cb1b6a741e678e70d7091cf44924be4f0cfe394e4679594bcffb85c0d7a8dca3'
+            '9e4c24f1a3481f0110e5c0bb49d4cb948ce737ce17155b7e4f4b59edacc3f6a5'
+            '3d66641a8b821b08d0cb4249ffc26e7d4f2a398ce5ecfbf5a37b76fdce3c54a8'
+            '9b9d8ffd2544301ece193762fb7d9cc782da2385ebb5249c2c65805c68d03cce'
+            'b9aa59ee59c101cbf82a511700898429ad50aa2a12cecc6d98d8438f2f4f52b0'
+            '28ee52818dba4ed600ae6084bc9f8bf4639cd0e9158b6d401fcdd723e211a053'
+            'bbda5e947e705ed0ef80ca10a30c94de46575c90048907ab93594bd2f37c99d9'
+            '707111e2c1d0ad199a4a610cf18206da2b7185fccf1306727da6a4730770d893')
 
 build() {
   export AURORA_MESA_COMMIT=$_commit AURORA_MESA_SHA256=$_sha256
@@ -55,4 +72,19 @@ package() {
   install -Dm644 aurora-flatpak-gl.sh "$pkgdir/etc/profile.d/aurora-flatpak-gl.sh"
   install -d "$pkgdir/usr/share/aurora-flatpak-gl"
   cp -a "$srcdir/repo" "$pkgdir/usr/share/aurora-flatpak-gl/repo"
+  # enable also exports and installs the x86_64 extension, so x86_64 apps
+  # find the files the override lists for their architecture; the hook does
+  # it again when the trees or the FEX bundle change.
+  depends+=("aurora-flatpak-gl-x86_64=$epoch:$pkgver-$pkgrel" 'aurora-userpages')
+  install -Dm644 70-aurora-flatpak-gl-x86_64.hook "$pkgdir/usr/share/libalpm/hooks/70-aurora-flatpak-gl-x86_64.hook"
+  # Stopgap until FEX starts itself in a 4 KiB page tree: x86_64 app entries
+  # start their app through userpages 4k. Wanted by paths.target from the
+  # package, so upgrades get it too.
+  install -Dm755 aurora-flatpak-x86-exports "$pkgdir/usr/lib/aurora-flatpak-gl/aurora-flatpak-x86-exports"
+  install -Dm644 aurora-flatpak-x86-exports.path "$pkgdir/usr/lib/systemd/system/aurora-flatpak-x86-exports.path"
+  install -Dm644 aurora-flatpak-x86-exports.service "$pkgdir/usr/lib/systemd/system/aurora-flatpak-x86-exports.service"
+  install -d "$pkgdir/usr/lib/systemd/system/paths.target.wants"
+  ln -s ../aurora-flatpak-x86-exports.path "$pkgdir/usr/lib/systemd/system/paths.target.wants/aurora-flatpak-x86-exports.path"
+  install -Dm755 61-aurora-flatpak-x86-exports "$pkgdir/usr/lib/systemd/user-environment-generators/61-aurora-flatpak-x86-exports"
+  install -Dm644 zz-aurora-flatpak-x86-exports.sh "$pkgdir/etc/profile.d/zz-aurora-flatpak-x86-exports.sh"
 }
