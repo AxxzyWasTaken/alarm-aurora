@@ -1,13 +1,13 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
-pkgver=1.0.0b21.r20261214
+pkgver=1.0.0b21.r20261215
 pkgrel=1
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aura'
 license=('MIT' 'GPL-2.0-only')
-_commit=4dbe902be7f3acf7f17b06449001354798955908
+_commit=500e51112c01454e4842da76c251c574373563da
 _stage1_commit=4dbe902be7f3acf7f17b06449001354798955908
 # 1 once the pinned source has no monitor (aura#77); prepare() checks it. Such an
 # aura moves the kernel into the CTXR window, so it requires a kernel built with
@@ -21,8 +21,19 @@ conflicts=('m1n1' 'm1n1-aurora' 'm1n1-neo')
 replaces=('m1n1-neo')
 makedepends=('git' 'clang' 'lld' 'llvm' 'rustup' 'make' 'python')
 options=('!strip' '!debug')
-source=("aura::git+$url.git#commit=$_commit" "aura-stage1::git+$url.git#commit=$_stage1_commit" build-qualification.json validate-qualification.py)
-sha256sums=('SKIP' 'SKIP' 'fcbfd84bb8d000f42f5e425cfafee0d79ccd5744f3c3b33246e38444752c6ddb' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
+_stage1_release_tag=v1.0.0b21
+_stage1_release_zip="aura-1.0.0b21-stage1.zip"
+_stage1_release_sha256='061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930'
+_stage1_raw_sha256='b10b4107eaca37b9c70f19d5a44bfd387c735b665aef5b9882fc8217b7dbef62'
+_stage1_macho_sha256='52059aa20ebf7238b2d898d428cedaec9505c5fd60af17bdfad99ae547cd83c3'
+_stage1_boot_macho_sha256='d30e176158fc5c0ff8a4a4bd38a7585f70ca67a63224d24388e57e8680a5a95d'
+noextract=("$_stage1_release_zip")
+source=("aura::git+$url.git#commit=$_commit"
+        "aura-stage1::git+$url.git#commit=$_stage1_commit"
+        "$_stage1_release_zip::$url/releases/download/$_stage1_release_tag/$_stage1_release_zip"
+        build-qualification.json
+        validate-qualification.py)
+sha256sums=('SKIP' 'SKIP' '061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930' '4b65190fd73a6f5f36dc9676808870193536a30468fe98a4e29de259167f5cd3' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
 prepare() {
   rustup toolchain install stable --profile minimal --target aarch64-unknown-none-softfloat
   [[ $(git -C aura rev-parse HEAD) == "$_commit" ]]
@@ -51,14 +62,17 @@ build() {
   else
     export AURA_VERSION_TAG="${release}-g${_commit:0:8}"
   fi
+  # Vendor the canonical published Stage 1 binaries verbatim so packaged digests
+  # match the signed release manifest and SEP attestation (coih). Keep building
+  # the secure-flavour Stage 1, Stage 2 and tools from the pinned source.
+  rm -rf "$srcdir/stage1-release"
+  python3 -m zipfile -e "$srcdir/$_stage1_release_zip" "$srcdir/stage1-release"
+  install -Dm644 "$srcdir/stage1-release/aura.bin" "$srcdir/stage1/aura-raw.bin"
+  install -Dm644 "$srcdir/stage1-release/aura.macho" "$srcdir/stage1/aura.macho"
+  install -Dm644 "$srcdir/stage1-release/aura-boot.macho" "$srcdir/stage1/aura-boot.macho"
   (
     cd "$srcdir/aura-stage1"
     unset AURA_VERSION_TAG
-    make clean
-    make -j"${OMARCHY_BUILD_JOBS:-10}" RELEASE=1 CHAINLOADING=1 USE_CLANG=1 BUILTIN_LOGO=aurora
-    install -Dm644 build/aura.bin "$srcdir/stage1/aura-raw.bin"
-    install -Dm644 build/aura.macho "$srcdir/stage1/aura.macho"
-    install -Dm644 build/aura-boot.macho "$srcdir/stage1/aura-boot.macho"
     make clean
     # The secure-flavour Stage 1 that aurora-secboot stage1 build fills with the
     # owner's key. Its built-in key, used only while the key block is unfilled, is a
@@ -90,6 +104,12 @@ package() {
   install -Dm644 stage1/aura-raw.bin "$pkgdir/usr/share/aura/stage1/aura-raw.bin"
   install -Dm644 stage1/aura-boot.macho "$pkgdir/usr/share/aura/stage1/aura-boot.macho"
   install -Dm644 stage1/aura.macho "$pkgdir/usr/share/aura/stage1/aura.macho"
+  # Fail the package build if any packaged Stage 1 binary differs from the published release.
+  sha256sum -c - <<EOF
+$_stage1_raw_sha256  $pkgdir/usr/share/aura/stage1/aura-raw.bin
+$_stage1_macho_sha256  $pkgdir/usr/share/aura/stage1/aura.macho
+$_stage1_boot_macho_sha256  $pkgdir/usr/share/aura/stage1/aura-boot.macho
+EOF
   install -Dm644 stage1/aura-secure-raw.bin "$pkgdir/usr/share/aura/stage1/aura-secure-raw.bin"
   install -Dm644 stage1/aura-secure-boot.macho "$pkgdir/usr/share/aura/stage1/aura-secure-boot.macho"
   # aura's own Stage 1 and signing tools, for aurora-secboot stage1 build and stage2 sign.
