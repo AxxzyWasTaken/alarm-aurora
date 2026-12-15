@@ -158,6 +158,17 @@ EOF
         self.assertIn('install -Dm644 90-aurora-reboot-watchdog.conf '
                       '"$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf"', recipe)
 
+    def test_mount_ratelimit_burst_avoids_early_boot_stall(self):
+        # Match Fedora's aurora-platform drop-in: raise systemd's 5/s
+        # mount-monitor-dispatch burst to 50 so early boot mounts do not stall.
+        directory = ROOT / 'packages' / 'aurora-system-fixes'
+        conf = (directory / '90-aurora-mount-ratelimit.conf').read_text()
+        self.assertIn('[Manager]', conf.splitlines())
+        self.assertIn('ManagerEnvironment=SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=50', conf.splitlines())
+        recipe = (directory / 'PKGBUILD').read_text()
+        self.assertIn('install -Dm644 90-aurora-mount-ratelimit.conf '
+                      '"$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-mount-ratelimit.conf"', recipe)
+
     def test_shutdown_timeouts_bounded(self):
         # Bound system and user manager stop/abort/device timeouts for fast clean shutdowns.
         directory = ROOT / 'packages' / 'aurora-system-fixes'
