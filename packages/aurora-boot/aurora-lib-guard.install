@@ -1,6 +1,7 @@
 #!/bin/bash
 # mkinitcpio install hook for aurora-lib-guard (supports both busybox and systemd initrds).
 build() {
+    add_binary sh
     add_binary cp
     add_binary rm
     add_binary ln

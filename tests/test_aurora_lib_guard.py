@@ -86,6 +86,39 @@ class AuroraLibGuardTests(unittest.TestCase):
             self.assertEqual(os.readlink(root / 'lib'), 'usr/lib')
             self.assertTrue((root / 'usr' / 'lib' / 'modules' / '7.3.0-trap' / 'kernel' / 'x.ko').is_file())
 
+            for bad_kver in ('..', '.', 'a/b'):
+                proc = subprocess.run(
+                    [str(BOOT / 'aurora-install-modules'), '--root', str(root), '--no-depmod', str(archive), bad_kver],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(proc.returncode, 0, msg=f'expected rejection for kver={bad_kver}')
+            self.assertTrue((root / 'usr' / 'lib' / 'modules' / '7.3.0-base').is_dir())
+            self.assertTrue((root / 'lib').is_symlink())
+
+    def test_copy_collision_preserves_broken_dir_and_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / 'usr' / 'lib').mkdir(parents=True)
+            (root / 'usr' / 'lib' / 'ld-linux-aarch64.so.1').write_text('ldso')
+            (root / 'usr' / 'lib' / 'conflict').write_text('regular-file')
+            (root / 'lib' / 'conflict').mkdir(parents=True)
+            (root / 'lib' / 'conflict' / 'important.ko').write_text('keep')
+            (root / 'usr' / 'bin').mkdir(parents=True)
+            (root / 'lib64').symlink_to('usr/lib')
+            (root / 'bin').symlink_to('usr/bin')
+            (root / 'sbin').symlink_to('usr/bin')
+
+            env = dict(os.environ, AURORA_LIB_GUARD_NO_MOUNT='1')
+            proc = subprocess.run(
+                [str(BOOT / 'aurora-lib-guard'), str(root)],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertTrue((root / 'lib').is_dir())
+            self.assertFalse((root / 'lib').is_symlink())
+            self.assertTrue((root / 'lib' / 'conflict' / 'important.ko').is_file())
+            self.assertEqual((root / 'usr' / 'lib' / 'conflict').read_text(), 'regular-file')
+
 
 if __name__ == '__main__':
     unittest.main()

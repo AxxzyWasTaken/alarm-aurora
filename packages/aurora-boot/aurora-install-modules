@@ -143,13 +143,18 @@ if [ -z "$kver" ]; then
     kver="$detected_kver"
 fi
 [ -n "$kver" ] || die "could not determine kernel version from $archive; pass [kver] explicitly"
+case "$kver" in
+    ''|.|..|*/*)
+        die "invalid kernel version: $kver"
+        ;;
+esac
 
 mod_base="${root}/usr/lib/modules"
 mkdir -p "$mod_base"
 
 # Extract into a private staging directory inside $mod_base; never extract into / or /lib.
 stage=$(mktemp -d "$mod_base/.aurora-modstage.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+trap 'rm -rf -- "${stage:?}"' EXIT
 
 tar "${tar_comp[@]}" --keep-directory-symlink --no-same-owner -C "$stage" -xf "$archive"
 

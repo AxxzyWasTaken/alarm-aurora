@@ -83,9 +83,18 @@ repair_link() {
     fi
 
     log_msg "DETECTED broken $path directory (expected symlink -> $target); repairing before switch_root"
-    cp -a "$path/." "$dst/"
-    rm -rf "$path"
-    ln -s "$target" "$path"
+    if ! cp -a "$path/." "$dst/"; then
+        log_msg "ERROR: failed to merge $path into $dst; preserving $path intact"
+        return 1
+    fi
+    if ! rm -rf -- "${path:?}"; then
+        log_msg "ERROR: failed to remove merged directory $path"
+        return 1
+    fi
+    if ! ln -s "$target" "$path"; then
+        log_msg "ERROR: failed to create symlink $path -> $target"
+        return 1
+    fi
 
     if [ ! -L "$path" ] || [ ! -d "$path/." ]; then
         log_msg "ERROR: failed to restore symlink $path -> $target"
