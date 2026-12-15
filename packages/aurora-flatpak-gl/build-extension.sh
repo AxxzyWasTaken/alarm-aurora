@@ -19,11 +19,15 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 work=${3:-$PWD/gl-aurora-$branch}
 commit=${AURORA_MESA_COMMIT:?exact Mesa commit is required}
 sha256=${AURORA_MESA_SHA256:?Mesa archive SHA256 is required}
+libva_commit=${AURORA_LIBVA_COMMIT:-961df5dfeb9ebd7756106eb42edd12ebd584a5a2}
+libva_sha256=${AURORA_LIBVA_SHA256:-dc3ac255e02cb3d618708550f787571559d558e212c4fa3855bae9f088c3195d}
 [[ $branch == 25.08 || $branch == 26.08 ]]
 [[ $commit =~ ^[0-9a-f]{40}$ && $sha256 =~ ^[0-9a-f]{64}$ ]]
+[[ $libva_commit =~ ^[0-9a-f]{40}$ && $libva_sha256 =~ ^[0-9a-f]{64}$ ]]
 mkdir -p "$work"
 manifest=$work/org.freedesktop.Platform.GL.aurora.yml
 sed -e "s/@BRANCH@/$branch/g" -e "s/@COMMIT@/$commit/g" -e "s/@SHA256@/$sha256/g" \
+  -e "s/@LIBVA_COMMIT@/$libva_commit/g" -e "s/@LIBVA_SHA256@/$libva_sha256/g" \
   "$here/org.freedesktop.Platform.GL.aurora.yml.in" > "$manifest"
 flatpak-builder --arch=aarch64 --disable-rofiles-fuse --force-clean \
   --state-dir="$work/state" "$work/build" "$manifest"

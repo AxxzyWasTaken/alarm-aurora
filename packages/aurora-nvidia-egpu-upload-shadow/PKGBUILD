@@ -1,0 +1,27 @@
+pkgname=aurora-nvidia-egpu-upload-shadow
+pkgver=0.1.14
+pkgrel=1
+pkgdesc='Opt-in Vulkan upload-shadow ICD shim for Thunderbolt/USB4 NVIDIA eGPUs'
+arch=('aarch64')
+license=('MIT')
+url='https://github.com/aurora-silicon/aurora-platform'
+makedepends=('vulkan-headers')
+checkdepends=('python' 'vulkan-headers')
+_commit=ae5bbbdc7c3c4a43c67ee13f724c567976139e85
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
+sha256sums=('ad1236b1c9995657caa866bcb641d2f855f62dc7fb44681ff29f3c03e442e67b')
+
+build() {
+  make -C "aurora-platform-$_commit/egpu/upload-shadow" PREFIX=/usr LIBDIR=/usr/lib
+}
+
+check() {
+  cd "aurora-platform-$_commit"
+  python3 -m unittest tests.test_egpu_upload_shadow
+}
+
+package() {
+  depends=('glibc' 'aurora-nvidia-egpu')
+  make -C "aurora-platform-$_commit" install-egpu-upload-shadow DESTDIR="$pkgdir" PREFIX=/usr LIBDIR=/usr/lib
+  install -Dm644 "aurora-platform-$_commit/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
