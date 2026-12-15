@@ -1,6 +1,6 @@
 pkgname=libva-v4l2-request-avd
 pkgver=1.3.r11
-pkgrel=10
+pkgrel=11
 pkgdesc='VA-API driver for the AVD V4L2 Request decoder and AVE V4L2 M2M encoder'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
@@ -35,8 +35,10 @@ check() {
 
 package() {
   meson install -C build --destdir "$pkgdir"
-  # Aurora kernels name the AGX render node driver "aurora".
+  # Aurora kernels name the AGX render node driver "aurora" (drm/asahi) or
+  # "aurora-agx" (drm/aurora).
   ln -s v4l2_request_drv_video.so "$pkgdir/usr/lib/dri/aurora_drv_video.so"
+  ln -s v4l2_request_drv_video.so "$pkgdir/usr/lib/dri/aurora-agx_drv_video.so"
   install -Dm644 "$srcdir/60-aurora-vaapi.conf" \
     "$pkgdir/usr/lib/environment.d/60-aurora-vaapi.conf"
   install -Dm644 "$srcdir/aurora-vaapi.sh" \
