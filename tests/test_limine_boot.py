@@ -143,6 +143,8 @@ class Fixture(unittest.TestCase):
         for name, out in (('mountpoint', ''), ('findmnt', 'echo /dev/esp'), ('umount', ''), ('mount', ''),
                           ('fsck.vfat', ''), ('systemctl', '')):
             write(self.bin / name, f'#!/bin/sh\necho "{name} $*" >> {self.log}\n{out}\n', 0o755)
+        # An ESP fixture shares the host filesystem. Only flush individual fixture files.
+        write(self.bin / 'sync', '#!/bin/sh\n[ "$#" = 0 ] && exit 0\n[ "$1" = -f ] && exit 0\nexec /usr/bin/sync "$@"\n', 0o755)
         # systemd's stub and binutils, as far as a UKI build reads them: a 0x1000 SectionAlignment, a last
         # section ending at 0x5100, and an objcopy that writes each added section with its address.
         self.uki_stub = write(r / 'usr/lib/systemd/boot/efi/linuxaa64.efi.stub', b'STUB')
@@ -457,6 +459,182 @@ remember_last_entry: no
                     self.assertEqual(image, b'o' * 3 * mib)
                     self.assertEqual((self.esp / 'limine.conf').read_text(), 'previous menu\n')
                 self.assertEqual(list(self.esp.rglob('*.new')), [])
+
+    def crowded_window(self):
+        # Start from a dual-format menu, as installed by the previous package.
+        self.ctxr('apple,j713', 'apple,t8132')
+        self.update()
+        write(self.root / 'proc/device-tree/chosen/aurora,ctxr-exec-window', struct.pack('>QQ', 1, 1))
+        self.kdir = self.esp / 'Aurora/limine'
+        self.menu = self.esp / 'limine.conf'
+        self.efi = self.kdir / 'linux-aurora/linux.efi'
+        self.raw = self.efi.with_name('Image')
+        self.old = self.efi.read_bytes()
+        write(self.root / 'boot/vmlinuz-linux-aurora', b'upgraded')
+        # Real staging needs a UKI plus margin. Report room only after reclaim,
+        # and fail if the old menu still names a removed copy at the second check.
+        write(self.bin / 'df', f"""#!/bin/sh
+echo Avail
+if [ -f "{self.raw}" ]; then
+    echo 4194304
+else
+    grep -q 'protocol: linux' "{self.menu}" && exit 1
+    echo 8388608
+fi
+""", 0o755)
+
+    def test_live_window_recovers_uki_space_and_refreshes_both_kernels(self):
+        self.crowded_window()
+        self.update()
+        self.assertIn(b'upgraded', self.efi.read_bytes())
+        self.assertEqual(self.menu.read_text().count('protocol: efi'), 2)
+        self.assertNotIn('protocol: linux', self.menu.read_text())
+        self.assertEqual(list(self.kdir.glob('*/Image')), [])
+        self.assertEqual(list(self.kdir.glob('*/initramfs.img')), [])
+        self.update()
+        self.assertFalse(self.raw.exists())
+
+    def test_removing_a_kernel_reclaims_its_space_before_the_second_check(self):
+        self.crowded_window()
+        (self.root / 'usr/lib/modules/7.4.0/pkgbase').unlink()
+        trial = self.kdir / 'linux-aurora-trial'
+        write(self.bin / 'df', f"""#!/bin/sh
+echo Avail
+if [ -d "{trial}" ]; then
+    echo 4194304
+else
+    grep -q 'linux-aurora-trial' "{self.menu}" && exit 1
+    echo 8388608
+fi
+""", 0o755)
+        self.update()
+        self.assertFalse(trial.exists())
+        self.assertNotIn('linux-aurora-trial', self.menu.read_text())
+        self.assertIn(b'upgraded', self.efi.read_bytes())
+
+    def test_failed_compact_menu_write_preserves_all_old_copies(self):
+        self.crowded_window()
+        before = self.menu.read_bytes()
+        write(self.bin / 'sync', '#!/bin/sh\ncase "$*" in *limine.conf.new) exit 1 ;; esac\n', 0o755)
+        result = self.update(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot write', result.stderr)
+        self.assertEqual(self.menu.read_bytes(), before)
+        self.assertTrue(self.raw.exists())
+        self.assertEqual(self.efi.read_bytes(), self.old)
+        self.assertFalse(list(self.esp.rglob('*.new')))
+
+    def test_directory_flush_failure_prevents_pruning(self):
+        self.crowded_window()
+        write(self.bin / 'sync', '#!/bin/sh\n[ "$1" != -f ]\n', 0o755)
+        result = self.update(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot flush', result.stderr)
+        self.assertTrue(self.raw.exists())
+        self.assertEqual(self.efi.read_bytes(), self.old)
+
+    def test_partial_rebuild_cannot_drop_a_fallback_to_make_room(self):
+        self.crowded_window()
+        (self.root / 'boot/initramfs-linux-aurora-trial.img').unlink()
+        before = self.menu.read_bytes()
+        self.assertNotEqual(self.update(check=False).returncode, 0)
+        self.assertEqual(self.menu.read_bytes(), before)
+        self.assertTrue((self.kdir / 'linux-aurora-trial/linux.efi').is_file())
+        self.assertTrue(self.raw.exists())
+
+    def check_incomplete_fallback(self):
+        before = self.menu.read_bytes()
+        trial = self.kdir / 'linux-aurora-trial/linux.efi'
+        old = trial.read_bytes()
+        for room in ('4194304', '8388608'):
+            with self.subTest(room=room):
+                write(self.bin / 'df', f'#!/bin/sh\necho Avail\necho {room}\n', 0o755)
+                self.assertNotEqual(self.update(check=False).returncode, 0)
+                self.assertEqual(self.menu.read_bytes(), before)
+                self.assertEqual(trial.read_bytes(), old)
+                self.assertEqual(self.efi.read_bytes(), self.old)
+                self.assertTrue(self.raw.exists())
+
+    def test_installed_kernel_without_either_boot_file_keeps_fallback(self):
+        self.crowded_window()
+        write(self.root / 'usr/lib/modules/7.4.0/vmlinuz', b'installed')
+        (self.root / 'boot/vmlinuz-linux-aurora-trial').unlink()
+        (self.root / 'boot/initramfs-linux-aurora-trial.img').unlink()
+        self.check_incomplete_fallback()
+
+    def test_empty_boot_input_cannot_replace_a_working_uki(self):
+        self.crowded_window()
+        for filename in ('initramfs-linux-aurora-trial.img', 'vmlinuz-linux-aurora-trial'):
+            with self.subTest(filename=filename):
+                src = self.root / 'boot' / filename
+                original = src.read_bytes()
+                src.write_bytes(b'')
+                self.check_incomplete_fallback()
+                src.write_bytes(original)
+
+    def test_reclaim_never_publishes_an_incomplete_uki_menu(self):
+        self.crowded_window()
+        self.efi.unlink()
+        before = self.menu.read_bytes()
+        self.assertNotEqual(self.update(check=False).returncode, 0)
+        self.assertEqual(self.menu.read_bytes(), before)
+        self.assertTrue(self.raw.exists())
+
+    def test_still_short_after_reclaim_preserves_ukis_and_grub(self):
+        self.crowded_window()
+        write(self.kdir / 'state', 'switched\n')
+        write(self.esp / 'EFI/grub/grubaa64.efi', b'GRUB EFI')
+        write(self.bin / 'df', '#!/bin/sh\necho Avail\necho 4194304\n', 0o755)
+        result = self.update(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('linux.efi needs', result.stderr)
+        self.assertIn('boot():/EFI/grub/grubaa64.efi', self.menu.read_text())
+        self.assertNotIn('protocol: linux', self.menu.read_text())
+        self.assertEqual(self.efi.read_bytes(), self.old)
+        self.assertFalse(list(self.esp.rglob('*.new')))
+
+    def test_unowned_menu_is_not_replaced_to_reclaim_space(self):
+        self.crowded_window()
+        self.menu.write_text('custom menu\n')
+        self.assertNotEqual(self.update(check=False).returncode, 0)
+        self.assertEqual(self.menu.read_text(), 'custom menu\n')
+        self.assertTrue(self.raw.exists())
+        self.assertEqual(self.efi.read_bytes(), self.old)
+
+    def test_pending_migration_keeps_raw_copies_even_with_a_live_window(self):
+        self.crowded_window()
+        write(self.kdir / 'state', 'pending\n')
+        (self.bin / 'df').unlink()
+        self.update()
+        self.assertIn('protocol: linux', self.menu.read_text())
+        self.assertEqual(self.raw.read_bytes(), b'upgraded')
+
+    def test_image_build_keeps_linux_entries_on_a_window_host(self):
+        self.crowded_window()
+        (self.bin / 'df').unlink()
+        run([str(BOOT / 'aurora-limine-update'), '--no-clean'], self.env)
+        self.assertIn('protocol: linux', self.menu.read_text())
+        self.assertIn('user4k=on', self.menu.read_text())
+        self.assertEqual(self.raw.read_bytes(), b'upgraded')
+
+    def test_failed_uki_write_after_reclaim_retains_previous_uki(self):
+        self.crowded_window()
+        write(self.bin / 'sync', '#!/bin/sh\ncase "$*" in *linux.efi.new) exit 1 ;; esac\n', 0o755)
+        result = self.update(check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot write', result.stderr)
+        self.assertFalse(self.raw.exists())
+        self.assertEqual(self.efi.read_bytes(), self.old)
+        self.assertIn('boot():/Aurora/limine/linux-aurora/linux.efi', self.menu.read_text())
+        self.assertFalse(list(self.esp.rglob('*.new')))
+
+    def test_reclaim_leaves_unrelated_files_intact(self):
+        self.crowded_window()
+        other = write(self.kdir / 'linux-old/notes', b'keep')
+        stale = write(other.with_name('linux.efi'), b'stale')
+        self.update()
+        self.assertFalse(stale.exists())
+        self.assertEqual(other.read_bytes(), b'keep')
 
     def test_a_refresh_that_changes_no_copy_needs_no_room(self):
         self.ctxr('apple,j704', 'apple,t8142')

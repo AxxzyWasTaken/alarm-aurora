@@ -1,19 +1,19 @@
 pkgname=aurora-touchid-rearm
 pkgver=1
-pkgrel=9
+pkgrel=10
 pkgdesc='Re-arm Touch ID with the password after a lockout'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aurora-sep-userspace'
 license=('GPL-2.0-only')
-_commit=9f762250c4edd43a7193955bfad346a1268cf93a
+_commit=7e41e6c859bde45a6d96eaaeba15abd6f5ca7afb
 depends=('pam' 'glibc')
 makedepends=('gcc' 'make')
 checkdepends=('python')
 install=aurora-touchid-rearm.install
 backup=('etc/aurora/touchid.conf')
 source=("aurora-sep-userspace-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-sep-userspace/tar.gz/$_commit")
-sha256sums=('744d1f50c5cde4a0826795008a65c0211174402a46cdb76e8a76df12e771bf5e')
+sha256sums=('c579c499d5d867500c040576d0cc99b6aa7752ba3269a2b7154cb92ad8c919ce')
 
 build() {
   make -C "aurora-sep-userspace-$_commit/touchid-rearm" WARN='-Wall -Wextra'

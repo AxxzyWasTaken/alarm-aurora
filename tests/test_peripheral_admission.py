@@ -70,6 +70,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
             AURORA_DT_ROOT=str(dt),
             AURORA_FIRMWARE_ROOT=str(root / 'firmware'),
             AURORA_MODPROBE=str(modprobe),
+            AURORA_SYS_MODULE=str(root / 'sys-module'),
             AURORA_TEST_CALLS=str(calls),
             AURORA_ADMIT_BLUETOOTH='1' if bluetooth else '0',
         )
@@ -94,14 +95,14 @@ class PeripheralAdmissionTests(unittest.TestCase):
             self.neo(root)
             self.firmware(root, 'apple/tpmtfw-j700.bin')
             calls, stderr = self.admit(root, NEO)
-            self.assertEqual(calls, ['dockchannel-hid'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid'])
             self.assertNotIn(b'trackpad firmware', stderr)
             self.assertIn(b'ALS calibration apple/j700-aop-als-cal.bin missing', stderr)
 
             (root / 'firmware/apple/tpmtfw-j700.bin').unlink()
             calls, stderr = self.admit(root, NEO)
             self.assertIn(b'trackpad firmware apple/tpmtfw-j700.bin missing', stderr)
-            self.assertEqual(calls, ['dockchannel-hid'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid'])
 
     def test_neo_admits_aop_and_radio_once_their_firmware_is_in_place(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -109,13 +110,13 @@ class PeripheralAdmissionTests(unittest.TestCase):
             self.neo(root)
             self.firmware(root, 'apple/tpmtfw-j700.bin', 'apple/j700-aop-als-cal.bin', *MT7932_FIRMWARE)
             calls, stderr = self.admit(root, NEO)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac'], stderr)
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop', 'mt7932-fullmac'], stderr)
             calls, stderr = self.admit(root, NEO, bluetooth=True)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
 
             (root / 'firmware' / MT7932_FIRMWARE[0]).unlink()
             calls, stderr = self.admit(root, NEO)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertIn(b'required firmware is missing: ' + MT7932_FIRMWARE[0].encode(), stderr)
 
     def test_neo_admits_27_2_and_stable_bt_firmware_names(self):
@@ -133,11 +134,11 @@ class PeripheralAdmissionTests(unittest.TestCase):
                 'mediatek/MT7932_PTB_IzubaA_0.1.0.0_20251021141303.ptx',
             )
             calls, stderr = self.admit(root, NEO, bluetooth=True)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
 
             (root / 'firmware/mediatek/MT7932B1_OS_TypeB_2.0.177.0_260706180356.bin').unlink()
             calls, stderr = self.admit(root, NEO, bluetooth=True)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertIn(b'required firmware is missing: mediatek/mt7932/bt-b1.bin', stderr)
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -148,7 +149,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
                 'mediatek/mt7932/bt-b0.bin', 'mediatek/mt7932/bt-b1.bin', 'mediatek/mt7932/bt-ptb.ptx',
             )
             calls, stderr = self.admit(root, NEO, bluetooth=True)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop', 'mt7932-fullmac', 'mt7932_bt_pcie'], stderr)
 
     def test_selection_follows_the_device_tree_not_the_board(self):
         # The same board name with a Broadcom radio and an ALS that names no
@@ -156,13 +157,13 @@ class PeripheralAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             calls, stderr = self.admit(root, NEO)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'], stderr)
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'], stderr)
         # An MT7932 behind wifi0 on another board is admitted as on the Neo.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self.firmware(root, 'apple/tpmtfw-j413.bin', *MT7932_FIRMWARE)
             calls, stderr = self.admit(root, M2, radio='pci14c3,7932', trackpad_firmware='apple/tpmtfw-j413.bin')
-            self.assertEqual(calls, ['dockchannel-hid', 'aop', 'mt7932-fullmac'], stderr)
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop', 'mt7932-fullmac'], stderr)
 
     def test_other_macs_keep_their_keyboard_driver(self):
         # M2 and later MacBooks use the same driver; desktops only load it.
@@ -170,17 +171,17 @@ class PeripheralAdmissionTests(unittest.TestCase):
             root = Path(temporary)
             self.firmware(root, 'apple/tpmtfw-j413.bin')
             calls, stderr = self.admit(root, M2, trackpad_firmware='apple/tpmtfw-j413.bin')
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertNotIn(b'trackpad firmware', stderr)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             calls, stderr = self.admit(root, M2, trackpad_firmware='apple/tpmtfw-j413.bin')
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertIn(b'trackpad firmware apple/tpmtfw-j413.bin missing', stderr)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             calls, stderr = self.admit(root, 'apple,j274\0apple,t8103\0', trackpad=False)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertNotIn(b'trackpad firmware', stderr)
 
     def test_trackpad_firmware_is_the_one_its_node_names(self):
@@ -189,7 +190,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
             root = Path(temporary)
             self.firmware(root, 'apple/tpmtfw-j700.bin')
             calls, stderr = self.admit(root, NEO, trackpad_firmware='apple/tpmtfw-j413.bin')
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertIn(b'trackpad firmware apple/tpmtfw-j413.bin missing', stderr)
             self.assertNotIn(b'tpmtfw-j700', stderr)
 
@@ -203,7 +204,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             calls, stderr = self.admit(root, M2)
-            self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+            self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
             self.assertNotIn(b'trackpad firmware', stderr)
 
     def asmedia_bus(self, root, bound):
@@ -222,25 +223,68 @@ class PeripheralAdmissionTests(unittest.TestCase):
         (pci / 'drivers/xhci_hcd/bind').write_text('')
         return pci / 'drivers/xhci_hcd/bind'
 
-    def test_unbound_asmedia_xhci_is_probed_once_firmware_is_reachable(self):
+    def test_xhci_pci_loads_before_an_optional_load_can_stop_admission(self):
+        # Admission runs under set -e. A failed optional load (dockchannel-hid, aop, the
+        # radio) must not leave every PCI xHCI without a driver, so xhci-pci comes first.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            device_tree(root, 'apple,j575c\0apple,t6041\0', trackpad=False)
+            modprobe = root / 'modprobe'
+            calls = root / 'module-calls'
+            modprobe.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$AURORA_TEST_CALLS"\n'
+                                '[ "$1" != aop ]\n')
+            modprobe.chmod(0o755)
+            env = dict(os.environ, AURORA_DT_ROOT=str(root / 'dt'),
+                       AURORA_FIRMWARE_ROOT=str(root / 'firmware'), AURORA_MODPROBE=str(modprobe),
+                       AURORA_SYS_MODULE=str(root / 'sys-module'), AURORA_TEST_CALLS=str(calls))
+            result = subprocess.run(['sh', str(PACKAGE / 'aurora-peripheral-firmware.sh')],
+                                    env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls.read_text().splitlines(), ['xhci-pci', 'dockchannel-hid', 'aop'])
+
+    def test_xhci_pci_is_loaded_after_the_handoff_and_probes_once(self):
+        # A modular xhci-pci probes the ASMedia controller when it is loaded here, after the
+        # firmware is reachable: admission loads it and binds nothing itself.
+        compatible = 'apple,j575c\0apple,t6041\0'
+        for firmware in (True, False):
+            with tempfile.TemporaryDirectory() as temporary, self.subTest(firmware=firmware):
+                root = Path(temporary)
+                bind = self.asmedia_bus(root, bound=False)
+                (root / 'sys-module/xhci_pci').mkdir(parents=True)
+                (root / 'sys-module/xhci_pci/initstate').write_text('live\n')
+                if firmware:
+                    self.firmware(root, 'asmedia/asm2214a-apple.bin')
+                os.environ['AURORA_PCI_ROOT'] = str(root / 'pci')
+                try:
+                    calls, stderr = self.admit(root, compatible, trackpad=False)
+                finally:
+                    del os.environ['AURORA_PCI_ROOT']
+                self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
+                self.assertEqual(bind.read_text(), '')
+
+    def test_builtin_xhci_pci_still_gets_its_asmedia_controller_bound(self):
+        # LEGACY-BUILTIN-XHCI: a kernel with xhci-pci built in (no initstate) probed too early.
         compatible = 'apple,j575c\0apple,t6041\0'
         for bound, firmware, expected in [(False, True, '0000:04:00.0\n'), (True, True, ''),
                                           (False, False, '')]:
             with tempfile.TemporaryDirectory() as temporary, self.subTest(bound=bound, firmware=firmware):
                 root = Path(temporary)
                 bind = self.asmedia_bus(root, bound)
+                (root / 'sys-module/xhci_pci').mkdir(parents=True)
                 if firmware:
-                    blob = root / 'firmware/asmedia/asm2214a-apple.bin'
-                    blob.parent.mkdir(parents=True)
-                    blob.write_bytes(b'fixture')
+                    self.firmware(root, 'asmedia/asm2214a-apple.bin')
                 os.environ['AURORA_PCI_ROOT'] = str(root / 'pci')
                 try:
                     calls, stderr = self.admit(root, compatible, trackpad=False)
                 finally:
                     del os.environ['AURORA_PCI_ROOT']
-                self.assertEqual(calls, ['dockchannel-hid', 'aop'])
+                self.assertEqual(calls, ['xhci-pci', 'dockchannel-hid', 'aop'])
                 self.assertEqual(bind.read_text(), expected)
                 self.assertEqual(b'probed with vendor firmware' in stderr, bool(expected))
+
+    def test_xhci_pci_autoload_waits_for_admission(self):
+        self.assertIn('blacklist xhci_pci', (PACKAGE / 'aurora-firmware-order.conf').read_text().splitlines())
+        self.assertIn("  add_module 'xhci-pci?'", (PACKAGE / 'aurora-vendor.install').read_text().splitlines())
 
     def test_keyboard_driver_autoload_waits_for_admission(self):
         blacklist = (PACKAGE / 'aurora-firmware-order.conf').read_text().splitlines()
@@ -300,6 +344,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
             AURORA_PERIPHERAL_ADMISSION=str(tools / 'admission'),
             AURORA_DT_COMPATIBLE=str(root / 'compatible'),
             AURORA_PCI_ROOT=str(root / 'pci'),
+            AURORA_SYS_MODULE=str(root / 'sys-module'),
             AURORA_FIRMWARE_DESTINATION=str(root / 'destination'),
             AURORA_FIRMWARE_SEARCH_PATH=str(root / 'search-path'),
             AURORA_TEST_ESP_NODE=str(node),
@@ -323,7 +368,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
             # The firmware is unpacked before the keyboard driver probes.
             self.assertEqual(calls, [
                 'udevadm wait --timeout=60 /dev/disk/by-partuuid/5a1e0001-0000-4000-8000-00000000e5b0',
-                'cpio', 'modprobe dockchannel-hid', 'modprobe aop'])
+                'cpio', 'modprobe xhci-pci', 'modprobe dockchannel-hid', 'modprobe aop'])
             self.assertEqual((root / 'search-path').read_text(), str(root / 'destination/vendorfw'))
             # The wait ends when the node appears, not at its bound.
             self.assertLess(elapsed, 2.5)
@@ -339,7 +384,7 @@ class PeripheralAdmissionTests(unittest.TestCase):
                 self.assertIn(message, stderr)
                 self.assertEqual(calls, [
                     'udevadm wait --timeout=60 /dev/disk/by-partuuid/5a1e0001-0000-4000-8000-00000000e5b0',
-                    'modprobe dockchannel-hid', 'modprobe aop'])
+                    'modprobe xhci-pci', 'modprobe dockchannel-hid', 'modprobe aop'])
                 self.assertFalse((root / 'search-path').exists())
                 # 60 ticks of 50 ms: the wait gives up at its bound.
                 self.assertGreaterEqual(elapsed, 2.5)
