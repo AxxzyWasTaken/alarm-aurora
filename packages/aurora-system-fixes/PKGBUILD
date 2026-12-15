@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=25
+pkgrel=26
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -10,6 +10,7 @@ source=(malcontent-signal.conf malcontent-webd-update-signal.conf LICENSE 50-aft
         61-aurora-dmi-id.rules 60-aurora-dmi-vendor.hwdb 60-aurora-gpu-switcheroo.hwdb
         drkonqi-ordering.conf nm-dispatcher-persist.conf
         62-aurora-gpu-render-only.rules aurora-wake-for-network 63-aurora-wake-for-network.rules
+        63-aurora-wake-usb-hid.rules
         90-aurora-reboot-watchdog.conf 64-aurora-trackpad-clicks.rules
         aurora-power-defaults.service
         85-aurora-brcmfmac-powersave.conf
@@ -30,8 +31,9 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             '290e49ac91460cf801e49ffc0233efca075e0305855fa8ef81e90262d7ed1fcc'
             'faa2b065fd84a14cf1e106eec88fb337b2b787fd9d08e58301f85a3288e685cc'
             '8bddd9fa90a3c89c6409431c4c2e2c49e842b49cfbf1ec3dddd2270d34d8c7d6'
-            'f0dd775e05a900f569c1e9fa9391bbbec0cc1dbf8a3ee8b5c34f0b0616114a8a'
+            '9918f2149f39949a87dec085e4ee980fbe372e10c977ba12a42643f4aa4bd71f'
             '0be29e0fa34810c330a19fce2fbcd15e38892f8c7b7087f1d70887fc05c9ba93'
+            '3b56dc068cde8dc880a10e4fb3ecb0202a7486e30dc1b9dec0751bfdca802810'
             '63ff486b0b413a27da093e16f61c22c31f76b4429877980e4f8b0789c86828a9'
             'dffdbfc709f0022c719af09fc2c938e7e78e4d4a48556b9e7f5c53b10d1da4b1'
             '056719d6fb9b560c0f63bff70a978efe84a4d48bdf63bb6cf1bd8c3b4127378e'
@@ -61,6 +63,8 @@ package() {
   # Wake for network access follows the power adapter, as on macOS laptops.
   install -Dm755 aurora-wake-for-network "$pkgdir/usr/lib/aurora/aurora-wake-for-network"
   install -Dm644 63-aurora-wake-for-network.rules "$pkgdir/usr/lib/udev/rules.d/63-aurora-wake-for-network.rules"
+  # Enable remote wakeup on USB HID devices (mice, trackpads, non-boot keyboards).
+  install -Dm644 63-aurora-wake-usb-hid.rules "$pkgdir/usr/lib/udev/rules.d/63-aurora-wake-usb-hid.rules"
   # Trackpad clicks from the host, as macOS does, where the MTP trackpad has a haptic actuator.
   install -Dm644 64-aurora-trackpad-clicks.rules "$pkgdir/usr/lib/udev/rules.d/64-aurora-trackpad-clicks.rules"
   install -Dm644 66-aurora-ddc-i2c.rules "$pkgdir/usr/lib/udev/rules.d/66-aurora-ddc-i2c.rules"
