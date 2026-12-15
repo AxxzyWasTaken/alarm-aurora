@@ -157,6 +157,28 @@ EOF
         self.assertIn('install -Dm644 90-aurora-reboot-watchdog.conf '
                       '"$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf"', recipe)
 
+    def test_shutdown_timeouts_bounded(self):
+        # Bound system and user manager stop/abort/device timeouts for fast clean shutdowns.
+        directory = ROOT / 'packages' / 'aurora-system-fixes'
+        sys_conf = (directory / '90-aurora-shutdown-timeouts.conf').read_text()
+        user_conf = (directory / '90-aurora-user-shutdown-timeouts.conf').read_text()
+        self.assertIn('[Manager]', sys_conf.splitlines())
+        self.assertIn('[Manager]', user_conf.splitlines())
+        self.assertEqual(dict(re.findall(r'(?m)^(Default\w+Sec)=(\S+)$', sys_conf)), {
+            'DefaultTimeoutStopSec': '15s',
+            'DefaultTimeoutAbortSec': '10s',
+            'DefaultDeviceTimeoutSec': '30s',
+        })
+        self.assertEqual(dict(re.findall(r'(?m)^(Default\w+Sec)=(\S+)$', user_conf)), {
+            'DefaultTimeoutStopSec': '10s',
+            'DefaultTimeoutAbortSec': '5s',
+        })
+        recipe = (directory / 'PKGBUILD').read_text()
+        self.assertIn('install -Dm644 90-aurora-shutdown-timeouts.conf '
+                      '"$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf"', recipe)
+        self.assertIn('install -Dm644 90-aurora-user-shutdown-timeouts.conf '
+                      '"$pkgdir/usr/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf"', recipe)
+
     def test_oomd_protects_compositor_from_app_slice_memory_hogs(self):
         # Match Fedora's oomd thresholds (80%/20s) without MemoryHigh=, protect
         # session.slice via MemoryMin/MemoryLow, enable systemd-oomd, and sort
