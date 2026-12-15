@@ -17,6 +17,8 @@ mount --rbind /sys "$container/sys"
 mount --bind "$root" "$container/src"
 cp --remove-destination -L /etc/resolv.conf "$container/etc/resolv.conf"
 chroot "$container" /bin/bash -euo pipefail -c '
+  # Disposable CI chroot only: Namespace kernels lack Landlock for pacman alpm sandbox.
+  sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
   pacman-key --init
   pacman-key --populate archlinuxarm
   # mirror.archlinuxarm.org redirects across community mirrors that can be

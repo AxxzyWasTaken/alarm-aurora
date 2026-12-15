@@ -16,6 +16,8 @@ src=${SRC:-/src}
 hook="$src/packages/aurora-firmware/aurora-vendor.install"
 [[ -r $hook ]] || { echo "no hook at $hook" >&2; exit 2; }
 
+# Disposable CI container only: Namespace kernels lack Landlock for pacman's alpm sandbox.
+sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 pacman -Syu --noconfirm --needed mkinitcpio linux cpio > /dev/null
 for binary in bash mount umount mkdir tr cpio grep modprobe udevadm cp rm sha256sum; do
   command -v "$binary" > /dev/null || { echo "fixture missing $binary" >&2; exit 2; }
