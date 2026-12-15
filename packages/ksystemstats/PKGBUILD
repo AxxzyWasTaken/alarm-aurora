@@ -1,0 +1,46 @@
+# Maintainer: Antonio Rojas <arojas@archlinux.org>
+
+pkgname=ksystemstats
+pkgver=6.8.4
+_dirver=$(echo $pkgver | cut -d. -f1-3)
+pkgrel=1
+pkgdesc='A plugin based system monitoring daemon'
+arch=(aarch64)
+url='https://kde.org/plasma-desktop/'
+license=(LGPL-2.0-or-later)
+depends=(glibc
+         kcoreaddons
+         kcrash
+         ki18n
+         kio
+         libksysguard
+         libstdc++
+         lm_sensors
+         qt6-base
+         solid
+         systemd-libs)
+makedepends=(extra-cmake-modules
+             libnl
+             networkmanager-qt)
+optdepends=('libnl: network usage monitor'
+            'networkmanager-qt: network usage monitor')
+groups=(plasma)
+source=(https://download.kde.org/stable/plasma/$_dirver/$pkgname-$pkgver.tar.xz
+        0001-apple-silicon-gpu-cpu-sensors.patch)
+sha256sums=('393a014fc24f6d9093e4ff1170f9d4de3667fd1ee367f9ac17ff2d55b9fdb1f0'
+            '5caf6853bf25685cc66a4f70832c2ec1798570136b70fa61c7ebd6d3c30fed15')
+
+prepare() {
+  patch -d $pkgname-$pkgver -p1 < 0001-apple-silicon-gpu-cpu-sensors.patch
+}
+
+build() {
+  cmake -B build -S $pkgname-$pkgver \
+    -DBUILD_TESTING=OFF \
+    -DKDE_INSTALL_LIBEXECDIR=lib
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}
