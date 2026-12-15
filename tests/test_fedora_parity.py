@@ -53,6 +53,17 @@ class ParityTests(unittest.TestCase):
                     with self.subTest(package=name, source=source):
                         self.assertEqual(hashlib.sha256((directory / source).read_bytes()).hexdigest(), digest)
 
+    def test_mutter_leaves_the_render_only_gpu_card_alone(self):
+        # Match both drm/asahi platform drivers and drm/aurora (drm_aurora).
+        directory = ROOT / 'packages' / 'aurora-system-fixes'
+        rules = [l for l in (directory / '62-aurora-gpu-render-only.rules').read_text().splitlines()
+                 if l and not l.startswith('#')]
+        self.assertEqual(rules, ['SUBSYSTEM=="drm", KERNEL=="card[0-9]*", '
+                                 'DRIVERS=="aurora|aurora-g15|aurora-g16|aurora-g18|drm_aurora", '
+                                 'TAG+="mutter-device-ignore"'])
+        pkgbuild = (directory / 'PKGBUILD').read_text()
+        self.assertIn('"$pkgdir/usr/lib/udev/rules.d/62-aurora-gpu-render-only.rules"', pkgbuild)
+
     def test_host_clicks_only_where_an_actuator_is(self):
         # Same rule as Fedora's aurora-platform: macOS plays every click from
         # the host; only MTP trackpads with an actuator node switch.

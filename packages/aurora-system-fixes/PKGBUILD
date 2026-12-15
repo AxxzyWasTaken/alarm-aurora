@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=27
+pkgrel=28
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -31,7 +31,7 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             'debc6ff4a718f219c03b07055ea4d28272adeb70247d9bff38338e6f0496901c'
             '290e49ac91460cf801e49ffc0233efca075e0305855fa8ef81e90262d7ed1fcc'
             'faa2b065fd84a14cf1e106eec88fb337b2b787fd9d08e58301f85a3288e685cc'
-            '8bddd9fa90a3c89c6409431c4c2e2c49e842b49cfbf1ec3dddd2270d34d8c7d6'
+            'feeb17ec5c2c7400d55b1611e75d7e0c7a1b7919c72d9a268631b4ecf2cb7092'
             '9918f2149f39949a87dec085e4ee980fbe372e10c977ba12a42643f4aa4bd71f'
             '0be29e0fa34810c330a19fce2fbcd15e38892f8c7b7087f1d70887fc05c9ba93'
             '3b56dc068cde8dc880a10e4fb3ecb0202a7486e30dc1b9dec0751bfdca802810'
