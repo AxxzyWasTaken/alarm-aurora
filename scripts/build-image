@@ -118,7 +118,7 @@ packages=(base sudo bash python btrfs-progs dosfstools cryptsetup networkmanager
 # game under it.
 case $profile in
   arch-kde) packages+=(kwin-aurora iio-sensor-proxy-aurora plasma-meta plasma-workspace-wallpapers kinfocenter plasma-login-manager konsole dolphin plasma-nm firefox xdg-desktop-portal-kde plasma-setup plymouth plymouth-theme-aurora gamemode aurora-gamemode);;
-  arch-gnome) packages+=(mutter-aurora gnome-settings-daemon-aurora iio-sensor-proxy-aurora gnome-shell-aurora gdm gnome-control-center-aurora nautilus gnome-terminal gnome-keyring gvfs firefox xdg-desktop-portal-gnome gnome-initial-setup gnome-backgrounds plymouth plymouth-theme-aurora gamemode aurora-gamemode);;
+  arch-gnome) packages+=(mutter-aurora gnome-settings-daemon-aurora iio-sensor-proxy-aurora gnome-shell-aurora aurora-gnome-topbar gnome-extensions-app gdm gnome-control-center-aurora fwupd nautilus gnome-terminal gnome-keyring gvfs firefox xdg-desktop-portal-gnome gnome-initial-setup gnome-backgrounds plymouth plymouth-theme-aurora gamemode aurora-gamemode);;
 esac
 # GitHub release downloads sometimes stall, so only downloads are tried
 # again (finished packages stay cached). The package set is resolved once
@@ -194,6 +194,11 @@ done
 for branch in 25.08 26.08; do
   chroot "$mountroot" flatpak info --system "org.freedesktop.Platform.GL.aurora/aarch64/$branch"
 done
+# Check activation too. Installed refs alone do not affect app library lookup.
+grep -Fxq 'LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/mesa:/app/lib' \
+  "$mountroot/var/lib/flatpak/overrides/global"
+grep -Fxq 'LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/GL/aurora/lib/dri:/usr/lib/aarch64-linux-gnu/GL/lib/dri' \
+  "$mountroot/var/lib/flatpak/overrides/global"
 # Stock upower is gone; upower-aurora (which provides upower) replaced it.
 refute installed "$mountroot" upower
 chroot "$mountroot" userdel -r alarm

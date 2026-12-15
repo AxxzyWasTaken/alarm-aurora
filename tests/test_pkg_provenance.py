@@ -310,6 +310,7 @@ class WorkflowGcpWiringTests(unittest.TestCase):
         self.assertNotIn('aurora-gcp-arm64', workflow)
         self.assertNotIn('runner.environment', workflow)
         self.assertIn('namespace-profile-linux-arm64-8x16', workflow)
+        self.assertEqual(workflow.count("vars.AURORA_NAMESPACE_ALARM_ARM64 == 'on'"), 2)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", workflow)
         self.assertIn('bash scripts/ci-build-package', workflow)
         self.assertIn('cache/base', workflow)

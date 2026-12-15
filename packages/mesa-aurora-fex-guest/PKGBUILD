@@ -1,14 +1,14 @@
 # x86 payload for the aarch64 FEX host. CI builds this recipe on x86_64 Arch.
 pkgname=mesa-aurora-fex-guest
 epoch=1
-pkgver=27.0.0_devel.202612122303.a4a28276bee
+pkgver=27.0.0_devel.202612142314.b1866b40098
 pkgrel=1
 pkgdesc='Aurora Mesa x86_64 and i686 graphics layer for the FEX guest'
 arch=('any')
 url='https://github.com/aurora-silicon/mesa'
 license=('MIT')
-_commit=a4a28276bee9be8ddcc8641e11a5c2d94090a121
-_sha256=b85f5c07e42c1e1b6aba9147476318c50e8bdb871c7f2189c1e8a6540fbf174f
+_commit=b1866b40098ce17927a7673756095c72dc4e79dd
+_sha256=afcdc5b434977463ef8a7a9aa86a91c7476e3ec14e9fd8d5d402b44242403910
 makedepends=('meson' 'ninja' 'gcc-libs' 'gcc' 'lib32-gcc-libs' 'lib32-glibc' 'clang' 'llvm' 'libclc'
              'spirv-llvm-translator' 'spirv-tools' 'glslang' 'rust' 'rust-bindgen' 'cbindgen'
              'python-mako' 'python-yaml' 'python-packaging' 'python-ply' 'python-pycparser'
@@ -25,7 +25,7 @@ source=("mesa-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/mesa/t
         60-aurora-fex-mesa-upgrade.hook
         0001-radv-amdgpu-pad-page-cpu-page-size.patch
         graphics_provider.json)
-sha256sums=('b85f5c07e42c1e1b6aba9147476318c50e8bdb871c7f2189c1e8a6540fbf174f' 'bb5094ed9c5377aae62925f57c7f3c3f75bd3d64b2cd70647277398bc4aa19f3'
+sha256sums=('afcdc5b434977463ef8a7a9aa86a91c7476e3ec14e9fd8d5d402b44242403910' 'bb5094ed9c5377aae62925f57c7f3c3f75bd3d64b2cd70647277398bc4aa19f3'
             'acd1e005a05bd8e229300a846863b6fcb3c29f389d66d9c8b903cb5d70913503'
             'ab3635d3d82eff51be6672baeec62c5f870f8f58e5d82fe473ad79ccc3312f03'
             'ee9a8cdc6c19a194246c4e8695245ec84a72d85e5c907278a9c82a73cc44c8e7')
@@ -48,8 +48,15 @@ build() {
   cd "mesa-$_commit"
   export MESA_GIT_SHA1_OVERRIDE=$_commit
   unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH
+  # Mesa moves the AGX sources from src/asahi to src/aurora and prefers the
+  # aurora driver option name; asahi_clc keeps its binary name.
+  local drv=asahi clc=src/asahi/clc/asahi_clc
+  if [[ -d src/aurora/clc ]]; then
+    drv=aurora
+    clc=src/aurora/clc/asahi_clc
+  fi
   local common=(--prefix=/usr --buildtype=release -Db_ndebug=true --wrap-mode=nodownload
-    -Dplatforms=x11,wayland -Dgallium-drivers=asahi,radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe -Dvulkan-drivers=asahi,amd,intel,intel_hasvk
+    -Dplatforms=x11,wayland -Dgallium-drivers="${drv},radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe" -Dvulkan-drivers="${drv},amd,intel,intel_hasvk"
     -Damd-options= -Ddraw-use-llvm=false
     -Dvulkan-layers= -Dglx=dri -Degl=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled
     -Dglvnd=enabled -Dgallium-rusticl=false -Dbuild-tests=false -Dvalgrind=disabled
@@ -57,11 +64,11 @@ build() {
   PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig:/usr/share/pkgconfig \
     meson setup tools "${common[@]}" --libdir=lib64 -Dllvm=enabled
   ninja -C tools -j"${OMARCHY_BUILD_JOBS:-10}" \
-    src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc
+    src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 "$clc"
   printf '%s\n' '[binaries]' \
     "mesa_clc = '$PWD/tools/src/compiler/clc/mesa_clc'" \
     "vtn_bindgen2 = '$PWD/tools/src/compiler/spirv/vtn_bindgen2'" \
-    "asahi_clc = '$PWD/tools/src/asahi/clc/asahi_clc'" > tools.ini
+    "asahi_clc = '$PWD/tools/$clc'" > tools.ini
   local drivers=(-Dllvm=disabled -Dspirv-tools=disabled -Dmesa-clc=system
     -Dprecomp-compiler=system --native-file tools.ini)
   PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig:/usr/share/pkgconfig \
@@ -84,7 +91,9 @@ endian = 'little'
 EOF
   meson setup b32 "${common[@]}" "${drivers[@]}" --libdir=lib32 --cross-file i686.cross
   ninja -C b32 -j"${OMARCHY_BUILD_JOBS:-10}"
-  DESTDIR="$srcdir/layer" meson install -C b64 --no-rebuild
+  # Both guest architectures install into the same fresh layer.
+  rm -rf -- "${srcdir:?}/layer" || return 1
+  DESTDIR="$srcdir/layer" meson install -C b64 --no-rebuild || return 1
   DESTDIR="$srcdir/layer" meson install -C b32 --no-rebuild
 }
 

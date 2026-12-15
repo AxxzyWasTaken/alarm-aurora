@@ -1,0 +1,7 @@
+# Split the GNOME top-bar date and time around the display notch or camera
+# cutout on Apple silicon Macs. Notchless displays, notch-hidden (cropped)
+# mode, and external primary monitors keep GNOME's standard centred clock.
+# A user's own enabled-extensions list, set in Extensions or with gsettings,
+# wins over this default.
+[org.gnome.shell]
+enabled-extensions=['aurora-topbar@aurorasilicon.org']

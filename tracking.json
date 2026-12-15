@@ -75,6 +75,7 @@
     "fex-emu": {
       "repository": "aurora-silicon/fex",
       "branch": "main",
+      "manual_update_reason": "Update fex-emu and aurora-proton together with reviewed submodules and a new Proton corresponding-source archive.",
       "merge": "manual"
     },
     "aurora-steam-native": {

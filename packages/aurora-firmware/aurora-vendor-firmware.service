@@ -1,9 +1,6 @@
 [Unit]
 Description=Extract this Mac's firmware before Aurora peripheral admission
 DefaultDependencies=no
-# load-vendor-firmware waits for the ESP itself (udevadm wait on its
-# by-partuuid link), so it needs udevd running and the coldplug queued,
-# not the whole udev queue drained.
 Wants=systemd-udevd.service systemd-udev-trigger.service
 After=systemd-udevd.service systemd-udev-trigger.service
 Before=sysroot.mount cryptsetup-pre.target aurora-initrd-root.service

@@ -1,24 +1,27 @@
 pkgname=aurora-nvidia-egpu
 pkgver=0.1.14
-pkgrel=2
+pkgrel=4
 pkgdesc='Opt-in Thunderbolt/USB4 NVIDIA eGPU bring-up and desktop session integration'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/aurora-platform'
-optdepends=('nvidia-open-aurora-dkms: patched NVIDIA open kernel modules for Apple Silicon 16K + user4k')
+optdepends=(
+  'nvidia-open-aurora-dkms: patched NVIDIA open kernel modules for Apple Silicon 16K + user4k'
+  'aurora-nvidia-egpu-upload-shadow: opt-in Vulkan upload-shadow ICD shim for Thunderbolt/USB4 eGPUs'
+)
 checkdepends=('python')
 install=aurora-nvidia-egpu.install
-_commit=f7123d2206302dcad092262823fc374973e72c84
+_commit=ae5bbbdc7c3c4a43c67ee13f724c567976139e85
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
-sha256sums=('7d2af8a58578a7c6a85f36687729645d61079238788aa0264df16a646e3954f6')
+sha256sums=('ad1236b1c9995657caa866bcb641d2f855f62dc7fb44681ff29f3c03e442e67b')
 
 check() {
   cd "aurora-platform-$_commit"
-  python3 -m unittest tests.test_nvidia_egpu
+  python3 -m unittest tests.test_nvidia_egpu tests.test_nvidia_ngx_extract
 }
 
 package() {
-  depends=('bash' 'coreutils' 'gawk' 'kmod' 'systemd' 'nvidia-utils')
+  depends=('bash' 'coreutils' 'gawk' 'kmod' 'python' 'systemd' 'nvidia-utils')
   make -C "aurora-platform-$_commit" install-egpu DESTDIR="$pkgdir" PREFIX=/usr
   install -Dm644 "aurora-platform-$_commit/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/system-preset/90-aurora-nvidia-egpu.preset" <<'EOF'

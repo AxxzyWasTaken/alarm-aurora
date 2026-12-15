@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=20
+pkgrel=26
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -10,15 +10,19 @@ source=(malcontent-signal.conf malcontent-webd-update-signal.conf LICENSE 50-aft
         61-aurora-dmi-id.rules 60-aurora-dmi-vendor.hwdb 60-aurora-gpu-switcheroo.hwdb
         drkonqi-ordering.conf nm-dispatcher-persist.conf
         62-aurora-gpu-render-only.rules aurora-wake-for-network 63-aurora-wake-for-network.rules
+        63-aurora-wake-usb-hid.rules
         90-aurora-reboot-watchdog.conf 64-aurora-trackpad-clicks.rules
-        60-aurora-trackpad-palms.quirks
         aurora-power-defaults.service
         85-aurora-brcmfmac-powersave.conf
         60_aurora-apple-keys.gschema.override
         70-aurora-accel.rules aurora-accel.sysusers 36-aurora-accel-permissions.hook
         10-aurora-oomd.conf 10-aurora-oomd-defaults.conf
         50-aurora-user-slice-protect.conf 50-aurora-session-protect-user-service.conf
-        50-aurora-session-protect.conf)
+        50-aurora-session-protect.conf
+        99-aurora-mthp-2m.conf
+        66-aurora-ddc-i2c.rules
+        binfmt-eager-mount.conf
+        90-aurora-shutdown-timeouts.conf 90-aurora-user-shutdown-timeouts.conf)
 sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '866a2b6a4d7c7408a0a3b9d33a932c548c4fedec6917d414f237f0064e7aa6f1' '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9'
             '47f566640dbb31023b46db86695608adea7782e00f49f622e50be21491455a10'
             'bfc15b89689f807c5e66bae31359c2842b28af57b73f0fde6f9396c7ad0ac54c'
@@ -27,11 +31,11 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             '290e49ac91460cf801e49ffc0233efca075e0305855fa8ef81e90262d7ed1fcc'
             'faa2b065fd84a14cf1e106eec88fb337b2b787fd9d08e58301f85a3288e685cc'
             '8bddd9fa90a3c89c6409431c4c2e2c49e842b49cfbf1ec3dddd2270d34d8c7d6'
-            'f0dd775e05a900f569c1e9fa9391bbbec0cc1dbf8a3ee8b5c34f0b0616114a8a'
+            '9918f2149f39949a87dec085e4ee980fbe372e10c977ba12a42643f4aa4bd71f'
             '0be29e0fa34810c330a19fce2fbcd15e38892f8c7b7087f1d70887fc05c9ba93'
+            '3b56dc068cde8dc880a10e4fb3ecb0202a7486e30dc1b9dec0751bfdca802810'
             '63ff486b0b413a27da093e16f61c22c31f76b4429877980e4f8b0789c86828a9'
             'dffdbfc709f0022c719af09fc2c938e7e78e4d4a48556b9e7f5c53b10d1da4b1'
-            'ebdf7eb43ddae220cbfd179c9b024e993581b4df97baa98a7a7c8b204c9a5711'
             '056719d6fb9b560c0f63bff70a978efe84a4d48bdf63bb6cf1bd8c3b4127378e'
             'c97d450173ebbd43d302d29be203e4de8d53aa068783409859b15f88df4bea9f'
             '3b070f509b229a9e47ebc621fd1399072db1223c84158592911ba4c8c65ab942'
@@ -42,7 +46,11 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             'a21970b2b657b04c4c78375d6ef088bcb5388a18ebefa887271dd0f44b2ae3b8'
             '9632cd3e157055d5a5a1665519a9fe9dbcee09dd8cbe8fe546cd455cf98520f5'
             '04595d9cf01be86a700206d419a2b853bff69b1adbb7f1da86ccd234fe8cf7f2'
-            'ce41b885d3a66a2c27cf73bee38f35aee92fd27b5f50279ce1aff02d5578a810')
+            'ce41b885d3a66a2c27cf73bee38f35aee92fd27b5f50279ce1aff02d5578a810'
+            '6dd1ff47f6be56252c0ae27e031e608527d10367795bf23839997eb2bc7bb194'
+            '5fe7231752174a2cbc6e4918296e735eadd51d9a6d57226788da8be334f35eed'
+            '8fec9c26c85e51145caf67625e20c0986983563793a7fa3199e7eeb786777e81'
+            'a55eea0bedafd732febbe0d0aee51be381dbab7f2d00d180cc2d84f19dfc1391' '77ecd5e506958b91ad8befacb87114c947d7babf0c8ba2c230b99a5f155758ae')
 
 package() {
   # Built in this repository, so not a build-time dependency.
@@ -55,8 +63,13 @@ package() {
   # Wake for network access follows the power adapter, as on macOS laptops.
   install -Dm755 aurora-wake-for-network "$pkgdir/usr/lib/aurora/aurora-wake-for-network"
   install -Dm644 63-aurora-wake-for-network.rules "$pkgdir/usr/lib/udev/rules.d/63-aurora-wake-for-network.rules"
+  # Enable remote wakeup on USB HID devices (mice, trackpads, non-boot keyboards).
+  install -Dm644 63-aurora-wake-usb-hid.rules "$pkgdir/usr/lib/udev/rules.d/63-aurora-wake-usb-hid.rules"
   # Trackpad clicks from the host, as macOS does, where the MTP trackpad has a haptic actuator.
   install -Dm644 64-aurora-trackpad-clicks.rules "$pkgdir/usr/lib/udev/rules.d/64-aurora-trackpad-clicks.rules"
+  install -Dm644 66-aurora-ddc-i2c.rules "$pkgdir/usr/lib/udev/rules.d/66-aurora-ddc-i2c.rules"
+  install -Dm644 binfmt-eager-mount.conf \
+    "$pkgdir/usr/lib/systemd/system/systemd-binfmt.service.d/50-aurora-eager-mount.conf"
   # /dev/accel (the Neural Engine) for the accel group and the local session
   # user, instead of systemd's mode 0666. systemd's pacman hooks create the
   # group from sysusers.d and reload the rules; ours then sends existing
@@ -65,8 +78,6 @@ package() {
   install -Dm644 aurora-accel.sysusers "$pkgdir/usr/lib/sysusers.d/aurora-accel.conf"
   install -Dm644 36-aurora-accel-permissions.hook \
     "$pkgdir/usr/share/libalpm/hooks/36-aurora-accel-permissions.hook"
-  # Trackpads whose kernel decides palms by size itself (T6041: J614c, J616c): no libinput palm size threshold.
-  install -Dm644 60-aurora-trackpad-palms.quirks "$pkgdir/usr/share/libinput/60-aurora-trackpad-palms.quirks"
   # The Mission Control key (F3, XF86LaunchA) opens the GNOME overview, as on macOS.
   # glib2's pacman hook compiles it; without gnome-shell the override is ignored.
   install -Dm644 60_aurora-apple-keys.gschema.override \
@@ -75,6 +86,8 @@ package() {
   install -Dm644 60-aurora-gpu-switcheroo.hwdb "$pkgdir/usr/lib/udev/hwdb.d/60-aurora-gpu-switcheroo.hwdb"
   # A stalled reboot or kexec is reset within the Apple watchdog's ~178 s range (systemd default: 10 min).
   install -Dm644 90-aurora-reboot-watchdog.conf "$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf"
+  install -Dm644 90-aurora-shutdown-timeouts.conf "$pkgdir/usr/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf"
+  install -Dm644 90-aurora-user-shutdown-timeouts.conf "$pkgdir/usr/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf"
   # Protect the Wayland compositor (session.slice) from GPU/RAM hogs in app.slice
   # (including uwsm app-graphical.slice scopes) without capping app.slice via
   # MemoryHigh=. Uses Fedora's 80%/20s oomd defaults while sorting ahead of
@@ -98,6 +111,10 @@ package() {
   # Enable 802.11 power save on Apple Broadcom (brcmfmac) radios.
   install -Dm644 85-aurora-brcmfmac-powersave.conf \
     "$pkgdir/usr/lib/NetworkManager/conf.d/85-aurora-brcmfmac-powersave.conf"
+  # Apple Silicon 16 KiB page kernels: demote 32 MiB PMD THP to madvise,
+  # enable 2 MiB contpte mTHP unconditionally, and cap khugepaged empty-PTE
+  # collapse at 256 (leaving global THP and 64 KiB mTHP untouched for user4k).
+  install -Dm644 99-aurora-mthp-2m.conf "$pkgdir/usr/lib/tmpfiles.d/99-aurora-mthp-2m.conf"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   local unit
   for unit in malcontent-timerd malcontent-timer-extension-agent malcontent-webd; do

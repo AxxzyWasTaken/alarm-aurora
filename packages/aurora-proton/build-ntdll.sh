@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Adapted from nixos-aurora/pkgs/proton/ntdll.nix; reproduce GE's Wine prep.
 set -euo pipefail
-[[ $# == 8 ]] || { echo 'usage: build-ntdll WORK WINE GE STAGING RESTORE VKXML VIDEOXML FIX' >&2; exit 2; }
+[[ $# == 9 ]] || { echo 'usage: build-ntdll WORK WINE GE STAGING RESTORE VKXML VIDEOXML SVE_FIX PULSE_FIX' >&2; exit 2; }
 work=$(realpath -m "$1")
 wine=$(realpath "$2")
 ge=$(realpath "$3")
@@ -10,7 +10,8 @@ staging=$(realpath "$4")
 restore=$(realpath "$5")
 vk=$(realpath "$6")
 video=$(realpath "$7")
-fix=$(realpath "$8")
+sve_fix=$(realpath "$8")
+pulse_fix=$(realpath "$9")
 mkdir -p "$work/ge"
 tar -xf "$ge" -C "$work/ge" --strip-components=1
 mkdir -p "$work/ge/wine" "$work/ge/wine-staging"
@@ -42,7 +43,8 @@ export AURORA_RESTORE_CONFIGURE="$restore"
 (cd "$work/ge/wineopenxr" && patch -Np1 < ../patches/wineopenxr/wineopenxr_decouple.patch)
 (cd "$work/ge" && bash -e prepare-wine.sh)
 cd "$work/ge/wine"
-patch -Np1 < "$fix"
+patch -Np1 < "$sve_fix"
+patch -Np1 < "$pulse_fix"
 perl tools/make_requests
 perl tools/make_specfiles
 (cd dlls/winevulkan && python3 make_vulkan -x "$vk" -X "$video")
@@ -52,5 +54,6 @@ autoreconf -if
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS OBJCXXFLAGS
 mkdir build
 cd build
-../configure --enable-archs=aarch64 --disable-tests --without-x --without-freetype --without-fontconfig
-make -j "${AURORA_BUILD_JOBS:-4}" dlls/ntdll/ntdll.so
+../configure --enable-archs=aarch64 --disable-tests --without-x --without-freetype --without-fontconfig \
+  --with-pulse --with-udev --with-alsa
+make -j "${AURORA_BUILD_JOBS:-4}" dlls/ntdll/ntdll.so dlls/winepulse.drv/winepulse.so

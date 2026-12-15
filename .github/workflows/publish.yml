@@ -35,7 +35,11 @@ defaults:
   run:
     shell: bash
 concurrency:
-  group: alarm-repository-publication
+  group: >-
+    ${{ (github.event_name != 'workflow_run' ||
+         github.event.workflow_run.conclusion == 'success' ||
+         github.event.workflow_run.conclusion == 'failure') &&
+        'alarm-repository-publication' || format('alarm-repository-publication-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 env:
   SIGNER_IMAGE: registry.fedoraproject.org/fedora:44@sha256:b96f024cecbe9515eb049107d2856e7ad923f7aac09a3c90e7a0d52a46fa3454
@@ -222,7 +226,7 @@ jobs:
               --repository "$GITHUB_REPOSITORY" --output input-packages
           fi
       - id: versions
-        name: Refuse version regressions against the newest snapshot
+        name: Refuse downgrades and same-version archive changes
         env:
           GH_TOKEN: ${{ github.token }}
           ALLOW_DOWNGRADE: ${{ inputs.allow-downgrade || false }}

@@ -10,7 +10,7 @@ _commit=736d15505c88232af8bbc165017e72ad9df75f41
 depends=('glibc' 'gcc-libs' 'libffi' 'libxml2' 'icu' 'zlib' 'zstd' 'curl' 'gmp')
 makedepends=('clang' 'lld' 'cmake' 'ninja' 'make' 'pkgconf' 'robin-map' 'openssl' 'python' 'patchelf' 'which')
 checkdepends=('git')
-source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/joshuaswarren/mil-hwx-compiler/tar.gz/1f38292010fe480004517c2a6f51e0f80e2869a9"
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/joshuaswarren/mil-hwx-compiler/tar.gz/$_commit"
   "libobjc2-a1faad66cee79f29c4ca268b004111edc33a2ae2.tar.gz::https://codeload.github.com/gnustep/libobjc2/tar.gz/a1faad66cee79f29c4ca268b004111edc33a2ae2"
   "gnustep-make-d0349cc83a23367acdc53df364f73504c281b26c.tar.gz::https://codeload.github.com/gnustep/tools-make/tar.gz/d0349cc83a23367acdc53df364f73504c281b26c"
   "gnustep-base-3d7013e144b153abcd6c088dc8d6c64ebd43bc4b.tar.gz::https://codeload.github.com/gnustep/libs-base/tar.gz/3d7013e144b153abcd6c088dc8d6c64ebd43bc4b"

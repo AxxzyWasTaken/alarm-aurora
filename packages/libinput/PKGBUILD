@@ -1,0 +1,145 @@
+# Maintainer: Jan Alexander Steffens (heftig) <heftig@archlinux.org>
+# Contributor: Andreas Radke <andyrtr@archlinux.org>
+
+# Based on Arch Linux packaging/packages/libinput at 1.32.0-2.
+# Keep both splits in sync with ALARM. Rebase the downstream patches on updates.
+pkgbase=libinput
+pkgname=(
+  libinput
+  libinput-tools
+)
+pkgver=1.32.0
+pkgrel=2.6
+pkgdesc="Input device management and event handling library"
+url="https://wayland.freedesktop.org/libinput/doc/latest/"
+arch=(aarch64)
+license=(MIT)
+depends=(
+  glibc
+  libevdev
+  libgcc
+  libwacom
+  lua
+  mtdev
+  systemd-libs
+)
+makedepends=(
+  cairo
+  check
+  glib2
+  gtk4
+  libx11
+  meson
+  python
+  python-libevdev
+  python-pyudev
+  python-yaml
+  wayland
+  wayland-protocols
+)
+checkdepends=(
+  python-pytest
+  valgrind
+)
+source=(
+  "https://gitlab.freedesktop.org/libinput/libinput/-/archive/$pkgver/libinput-$pkgver.tar.gz"
+  0001-apple-landing.patch
+  0002-apple-typing.patch
+  0003-apple-resting-contacts.patch
+  0004-apple-contact-recovery.patch
+  0005-apple-contact-geometry.patch
+  0006-apple-gesture-replacement-tests.patch
+  0007-apple-gesture-replacement.patch
+  test-apple-landing.c
+)
+sha256sums=(
+  '7dd6c1ca964c86eb6810ccd6639cda634e68bdca43bf3afec39e94e942fac8d4'
+  '04d64d49efcfbb015e5355f4363435aa842a3f68bfab18e242ae0112e27c6df1'
+  'fa28561166380123191e9a0749b08ed11f88d918963a7684d0e9f0d7e53ddf60'
+  'dbc9d7d551c6ebb035f02e9fbc31145d89155fefc48b6c5565dfeacad4d3563f'
+  '73ec06aa75057533f6c014975df0c181a7eaa1a5cfd58fcccdb363eab3cda08c'
+  'a780b2b64d9d7c023fe08ea3c99e8c62ac6a5186da74a291c4c13edadfb6fd19'
+  '3cdf05bb0ed3ecf8767e3764670e1c4fd810180255f00ebc5e7e39aa87dec408'
+  'd667c95c444dddac6743f032d4c493c1d4e7511fed9f6f94445e12107c98ec74'
+  '68c448f9abef834c8c354f96c047196da426e7d151984ad6a1c76277514b7ad5'
+)
+
+prepare() {
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0001-apple-landing.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0002-apple-typing.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0003-apple-resting-contacts.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0004-apple-contact-recovery.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0005-apple-contact-geometry.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0006-apple-gesture-replacement-tests.patch
+  patch -d "libinput-$pkgver" -Np1 --fuzz=0 < 0007-apple-gesture-replacement.patch
+}
+
+build() {
+  local meson_options=(
+    # upstream recommends not building docs
+    -D documentation=false
+  )
+
+  arch-meson "libinput-$pkgver" build "${meson_options[@]}"
+  meson compile -C build
+}
+
+check() {
+  cc -std=c11 -Wall -Wextra -Werror -I"libinput-$pkgver/src" test-apple-landing.c -lm -o test-apple-landing
+  ./test-apple-landing
+  meson test -C build --print-errorlogs
+}
+
+_pick() {
+  local p="$1" f d; shift
+  for f; do
+    d="$srcdir/$p/${f#$pkgdir/}"
+    mkdir -p "$(dirname "$d")"
+    mv "$f" "$d"
+    rmdir -p --ignore-fail-on-non-empty "$(dirname "$f")"
+  done
+}
+
+package_libinput() {
+  optdepends=('libinput-tools: debug utilities')
+  provides=(libinput.so)
+
+  meson install -C build --destdir "$pkgdir"
+
+  (
+    cd "$pkgdir"
+
+    _pick tools usr/bin
+    _pick tools usr/lib/libinput
+    _pick tools usr/share/man
+    _pick tools usr/share/zsh
+  )
+
+  install -Dm644 "libinput-$pkgver/COPYING" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+package_libinput-tools() {
+  pkgdesc+=" (debug utilities)"
+  depends=(
+    cairo
+    glib2
+    glibc
+    gtk4
+    libevdev
+    libgcc
+    libinput
+    libx11
+    python
+    python-libevdev
+    python-pyudev
+    python-yaml
+    systemd-libs
+    wayland
+  )
+
+  mv tools/* "$pkgdir"
+
+  install -Dm644 "libinput-$pkgver/COPYING" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+# vim:set sw=2 sts=-1 et:
