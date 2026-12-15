@@ -1,0 +1,11 @@
+[Unit]
+Description=Repair clobbered usrmerge symlinks (/lib -> usr/lib) before switch_root
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+Requires=sysroot.mount
+After=sysroot.mount
+Before=initrd-switch-root.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aurora/aurora-lib-guard /sysroot

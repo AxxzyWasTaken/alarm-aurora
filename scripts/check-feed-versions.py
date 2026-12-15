@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Refuse a package set that would move any package to an older version.
+"""Refuse downgrades and changed archives that pacman would skip.
 
 Each side is a pacman database (aurora.db.tar.gz or aurora.db) or a directory
-of package archives. Versions compare with pacman's rules, so pacman on an
-installed system would never see the new set as a downgrade. Removed packages
-are reported; they do not fail the check.
+of package archives. Compare the complete archive SHA-256 recorded by the
+repository, including rebuild metadata. Reuse the published archive for an
+unchanged package, or bump its version. Removed packages are reported.
 """
 import argparse
+import hashlib
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -28,14 +30,21 @@ def _fields(text):
     return fields
 
 
-def database_versions(path):
-    versions = {}
+def database_packages(path):
+    found = {}
     with tarfile.open(path, 'r:*') as archive:
         for member in archive:
             if member.isfile() and member.name.endswith('/desc'):
                 fields = _fields(archive.extractfile(member).read().decode())
-                versions[fields['NAME'][0]] = fields['VERSION'][0]
-    return versions
+                name, = fields['NAME']
+                version, = fields['VERSION']
+                hashes = fields.get('SHA256SUM', [])
+                if len(hashes) != 1 or not re.fullmatch(r'[0-9a-fA-F]{64}', hashes[0]):
+                    raise ValueError(f'{name} needs one valid SHA256SUM in {path}')
+                if name in found:
+                    raise ValueError(f'{name} appears twice in {path}')
+                found[name] = version, hashes[0].lower()
+    return found
 
 
 def pkginfo(path):
@@ -52,7 +61,7 @@ def pkginfo(path):
     return values['pkgname'], values['pkgver']
 
 
-def versions(source):
+def packages(source):
     source = Path(source)
     if source.is_dir():
         found = {}
@@ -61,9 +70,10 @@ def versions(source):
                 name, version = pkginfo(path)
                 if name in found:
                     raise ValueError(f'{name} appears twice')
-                found[name] = version
+                with path.open('rb') as archive:
+                    found[name] = version, hashlib.file_digest(archive, 'sha256').hexdigest()
         return found
-    return database_versions(source)
+    return database_packages(source)
 
 
 def main():
@@ -74,9 +84,19 @@ def main():
     parser.add_argument('--changes-output', type=Path,
                         help='write the number of changed, added and removed packages here')
     args = parser.parse_args()
-    old, new = versions(args.old), versions(args.new)
+    before, after = packages(args.old), packages(args.new)
+    old = {name: row[0] for name, row in before.items()}
+    new = {name: row[0] for name, row in after.items()}
+    # Even an approved rollback cannot deliver different bytes at equal version.
+    reused = sorted(name for name in old.keys() & new.keys()
+                    if lib.alpm_vercmp(old[name], new[name]) == 0 and before[name][1] != after[name][1])
+    for name in reused:
+        print(f'REBUILD {name} {old[name]} -> {new[name]} '
+              f'SHA256 {before[name][1]} -> {after[name][1]}', file=sys.stderr)
+    if reused:
+        raise SystemExit('Pacman would skip changed packages. Bump pkgver or pkgrel, or reuse the published archives.')
     downgraded, removed, added = lib.regressions(old, new, lib.alpm_vercmp)
-    changed = sorted(name for name in old.keys() & new.keys() if old[name] != new[name])
+    changed = sorted(name for name in old.keys() & new.keys() if lib.alpm_vercmp(old[name], new[name]) != 0)
     for name in changed:
         print(f'{name}: {old[name]} -> {new[name]}')
     for name in added:

@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Safe kernel module archive installer for Arch / Fedora / usrmerged Linux hosts.
+#
+# Prevents `tar -xf modules.tar.* -C /` from replacing the `/lib -> usr/lib` symlink
+# with a real `/lib` directory. Extracts into a private staging directory inside
+# `$ROOT/usr/lib/modules`, verifies the extracted `<kver>` tree, and moves it
+# atomically into `$ROOT/usr/lib/modules/<kver>` without ever touching `/lib`.
+#
+# Accepts archives packed as:
+#   - usr/lib/modules/<kver>/...
+#   - lib/modules/<kver>/...
+#   - <kver>/...
+#
+# Usage:
+#   aurora-install-modules [--root DIR] [--no-depmod] <archive> [kver]
+set -euo pipefail
+
+die() {
+    printf 'aurora-install-modules: %s\n' "$*" >&2
+    exit 1
+}
+
+root="/"
+run_depmod=1
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --root)
+            root=${2:?--root requires a directory}
+            shift 2
+            ;;
+        --no-depmod)
+            run_depmod=0
+            shift
+            ;;
+        -h|--help)
+            printf 'Usage: %s [--root DIR] [--no-depmod] <modules.tar[.zst|.gz|.xz]> [kver]\n' "${0##*/}"
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            die "unknown option: $1"
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+archive=${1:?Usage: aurora-install-modules [--root DIR] [--no-depmod] <archive> [kver]}
+kver=${2:-}
+
+[ -f "$archive" ] || die "archive not found: $archive"
+root=${root%/}
+[ -n "$root" ] || root=""
+
+check_usrmerge_links() {
+    local r="$1"
+    if [ -e "$r/usr/lib" ] && [ -e "$r/lib" ] && [ ! -L "$r/lib" ]; then
+        die "$r/lib is NOT a symlink (usrmerge broken); refusing to proceed until restored to -> usr/lib"
+    fi
+    if [ -e "$r/usr/lib" ] && [ -L "$r/lib" ]; then
+        local found=0 f
+        for f in "$r"/lib/ld-linux-*.so.* "$r"/lib/ld-musl-*.so.*; do
+            if [ -e "$f" ]; then
+                found=1
+                break
+            fi
+        done
+        if [ "$found" -eq 0 ] && [ -z "$r" ]; then
+            die "dynamic linker not found under /lib/ld-linux-*.so.*"
+        fi
+    fi
+}
+
+check_usrmerge_links "$root"
+
+tar_comp=()
+case "$archive" in
+    *.tar.zst|*.tzst) tar_comp=(--zstd) ;;
+    *.tar.gz|*.tgz)   tar_comp=(-z) ;;
+    *.tar.xz|*.txz)   tar_comp=(-J) ;;
+    *.tar.bz2|*.tbz2) tar_comp=(-j) ;;
+    *.tar)            tar_comp=() ;;
+    *)                tar_comp=(--auto-compress) ;;
+esac
+
+# Inspect archive layout & reject unsafe paths before extracting anything.
+entries=$(tar "${tar_comp[@]}" -tf "$archive")
+[ -n "$entries" ] || die "archive is empty: $archive"
+
+mode=""
+detected_kver=""
+while IFS= read -r raw; do
+    p=${raw#./}
+    [ -n "$p" ] || continue
+    case "$p" in
+        /*|../*|*/../*|*/..|..)
+            die "refusing unsafe archive path: $raw"
+            ;;
+        usr/lib/modules/*)
+            [ -z "$mode" ] || [ "$mode" = "usr_lib_modules" ] || die "mixed archive layouts ($mode vs $raw)"
+            mode="usr_lib_modules"
+            rest=${p#usr/lib/modules/}
+            cand=${rest%%/*}
+            if [ -n "$cand" ] && [ -z "$detected_kver" ]; then detected_kver="$cand"; fi
+            ;;
+        usr|usr/|usr/lib|usr/lib/|usr/lib/modules|usr/lib/modules/)
+            [ -z "$mode" ] || [ "$mode" = "usr_lib_modules" ] || die "mixed archive layouts ($mode vs $raw)"
+            mode="usr_lib_modules"
+            ;;
+        lib/modules/*)
+            [ -z "$mode" ] || [ "$mode" = "lib_modules" ] || die "mixed archive layouts ($mode vs $raw)"
+            mode="lib_modules"
+            rest=${p#lib/modules/}
+            cand=${rest%%/*}
+            if [ -n "$cand" ] && [ -z "$detected_kver" ]; then detected_kver="$cand"; fi
+            ;;
+        lib|lib/|lib/modules|lib/modules/)
+            [ -z "$mode" ] || [ "$mode" = "lib_modules" ] || die "mixed archive layouts ($mode vs $raw)"
+            mode="lib_modules"
+            ;;
+        *)
+            top=${p%%/*}
+            case "$top" in
+                bin|sbin|etc|dev|proc|sys|boot|var|tmp|run|home|root|opt|srv|mnt)
+                    die "refusing archive entry outside modules tree: $raw"
+                    ;;
+            esac
+            [ -z "$mode" ] || [ "$mode" = "bare_kver" ] || die "mixed archive layouts ($mode vs $raw)"
+            mode="bare_kver"
+            if [ -z "$detected_kver" ]; then detected_kver="$top"; fi
+            ;;
+    esac
+done <<EOF
+$entries
+EOF
+
+[ -n "$mode" ] || die "could not determine module layout in $archive"
+if [ -z "$kver" ]; then
+    kver="$detected_kver"
+fi
+[ -n "$kver" ] || die "could not determine kernel version from $archive; pass [kver] explicitly"
+case "$kver" in
+    ''|.|..|*/*)
+        die "invalid kernel version: $kver"
+        ;;
+esac
+
+mod_base="${root}/usr/lib/modules"
+mkdir -p "$mod_base"
+
+# Extract into a private staging directory inside $mod_base; never extract into / or /lib.
+stage=$(mktemp -d "$mod_base/.aurora-modstage.XXXXXXXX")
+trap 'rm -rf -- "${stage:?}"' EXIT
+
+tar "${tar_comp[@]}" --keep-directory-symlink --no-same-owner -C "$stage" -xf "$archive"
+
+case "$mode" in
+    lib_modules)     src="$stage/lib/modules/$kver" ;;
+    usr_lib_modules) src="$stage/usr/lib/modules/$kver" ;;
+    bare_kver)       src="$stage/$kver" ;;
+esac
+[ -d "$src" ] || die "expected extracted directory missing: $src"
+
+printf 'aurora-install-modules: layout=%s kver=%s -> %s/%s\n' "$mode" "$kver" "$mod_base" "$kver"
+
+# Swap into place cleanly (preserve old tree briefly as backup until mv completes).
+dst="$mod_base/$kver"
+old=""
+if [ -e "$dst" ]; then
+    old="$stage/old-$kver"
+    mv "$dst" "$old"
+fi
+if ! mv "$src" "$dst"; then
+    [ -n "$old" ] && mv "$old" "$dst" || true
+    die "failed to move $src into $dst"
+fi
+
+check_usrmerge_links "$root"
+
+if [ "$run_depmod" -eq 1 ]; then
+    if [ -n "$root" ]; then
+        depmod -b "$root/usr" "$kver"
+    else
+        depmod -a "$kver"
+    fi
+fi
+
+printf 'aurora-install-modules: OK (%s/%s, %s/lib symlink verified)\n' "$mod_base" "$kver" "${root:-/}"

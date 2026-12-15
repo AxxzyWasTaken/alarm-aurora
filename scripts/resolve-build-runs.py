@@ -95,14 +95,17 @@ def base_recipes(root, repository, release):
                                f'repos/{repository}/releases/assets/{assets["publication-inputs.json"]["id"]}').stdout)
     heads = {str(build['id']): build['head_sha'] for build in inputs.get('builds', [])}
     result = {}
+    eligible_by_head = {}
     for entry in inputs.get('artifacts', []):
         head = entry.get('head_sha') or heads.get(str(entry.get('build_run')))
         if not head or not entry.get('packages'):
             continue
-        metadata = {'conclusion': 'success', 'head_repository': {'full_name': repository},
-                    'path': f'.github/workflows/{WORKFLOW}', 'event': 'workflow_dispatch', 'head_sha': head,
-                    'head_branch': 'main'}
-        if entry['name'] in eligible(root, metadata, repository):
+        if head not in eligible_by_head:
+            metadata = {'conclusion': 'success', 'head_repository': {'full_name': repository},
+                        'path': f'.github/workflows/{WORKFLOW}', 'event': 'workflow_dispatch', 'head_sha': head,
+                        'head_branch': 'main'}
+            eligible_by_head[head] = eligible(root, metadata, repository)
+        if entry['name'] in eligible_by_head[head]:
             result[entry['name']] = {**entry, 'head_sha': head}
     return result
 

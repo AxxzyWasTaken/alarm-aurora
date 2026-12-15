@@ -148,6 +148,17 @@ backup files and a conflict without being listed.
 | `images.yml` | manual | Builds an image from a snapshot; `channel` sets the feed it follows |
 | `publish-payload.yml` | manual | Signed payload release from an image build; catalog adoption stays manual |
 
+### Rebuilding a package
+
+Pacman skips an installed version even if the package archive has changed.
+Before signing, `check-feed-versions.py` compares the input archives with the
+newest snapshot. Deployment repeats the comparison against the live channel.
+For versions that compare equal under pacman's rules, both checks require
+the same archive SHA-256, including build metadata. Reuse the published
+archive for unchanged packages. For a changed build, advance `pkgrel` or
+`pkgver` and rebuild. Rollback approval permits a lower version and still
+rejects different archives at the same version.
+
 ## Common tasks
 
 ```sh
@@ -189,6 +200,11 @@ The old manual inputs still work: `publish.yml -f build-run='<ids>' -f release-t
   sequenced behind the repository variable `STABLE_REQUIRE_RELEASE_TAGS=true` until `aurora-silicon/linux`
   publishes its first `aurora-stable/v*` tag (every `stable` deploy still requires `stable-promotion`
   environment approval).
+- `fex-emu` snapshots `glibc`, `gcc-libs` (`libstdc++`, `libgcc_s`), `fmt` (`libfmt`), `xxhash`
+  (`libxxhash`), and the other shared libraries FEX links from the build root into
+  `/usr/lib/x86_64-linux-gnu/GL/aurora/fex` (via `fex-bundle`) so FEX starts inside x86_64 Flatpak
+  sandboxes too. Rebuild `fex-emu` (bump `pkgrel`) whenever Arch Linux ARM updates `glibc`,
+  `gcc-libs`, `fmt`, or `xxhash`, including security fixes.
 
 ## Edge
 

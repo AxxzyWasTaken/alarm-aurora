@@ -122,20 +122,22 @@ VULKAN_NAMES = ('aurora', 'asahi')
 
 
 def check_icd(payload, arch, libdir, elf_class, machine):
-    for driver in VULKAN_NAMES:
-        name = f'usr/share/vulkan/icd.d/{driver}_icd.{arch}.json'
-        try:
-            payload.path(name)
-        except ValueError:
-            continue
-        break
-    # With neither present, the old name is the one reported missing.
+    directory = 'usr/share/vulkan/icd.d'
+    root = payload.path(directory)
+    # Count directory entries before following links. A dangling manifest
+    # must not disappear behind a usable manifest for the other name.
+    present = [driver for driver in VULKAN_NAMES
+               if os.path.lexists(root / f'{driver}_icd.{arch}.json')]
+    driver = present[0] if present else 'asahi'
+    name = f'{directory}/{driver}_icd.{arch}.json'
     data = payload.json(name)
     icd = data.get('ICD') if isinstance(data, dict) else None
     expected = f'/usr/{libdir}/libvulkan_{driver}.so'
     if not isinstance(icd, dict) or icd.get('library_path') != expected:
         raise ValueError(f'{name}: ICD.library_path must be {expected!r}')
     payload.elf(expected, elf_class, machine)
+    if len(present) > 1:
+        raise ValueError(f'{directory}: duplicate Vulkan manifests for {arch} ({", ".join(present)})')
 
 
 # The Arch FEX root predates Expat 2.9. Checking ELF class or just loading

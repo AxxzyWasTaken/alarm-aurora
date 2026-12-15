@@ -1,0 +1,3 @@
+# Enable remote wakeup on USB HID devices (mice, trackpads, non-boot keyboards,
+# wireless receivers) so external input wakes sleep out of the box, matching macOS.
+SUBSYSTEM=="usb", ACTION=="add", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="03", RUN+="/bin/sh -c 'test -w \"$$1\" && echo enabled > \"$$1\" || true' -- /sys%p/../power/wakeup"
