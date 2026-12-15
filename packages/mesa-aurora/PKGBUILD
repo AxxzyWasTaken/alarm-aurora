@@ -62,15 +62,21 @@ prepare() {
 }
 build() {
   export MESA_GIT_SHA1_OVERRIDE=$_commit
+  # Mesa moves the AGX sources from src/asahi to src/aurora and prefers the
+  # aurora driver option name; asahi_clc keeps its binary name.
+  local _drv=asahi _clc=src/asahi/clc/asahi_clc
+  if [[ -d mesa/src/aurora/clc ]]; then
+    _drv=aurora
+    _clc=src/aurora/clc/asahi_clc
+  fi
+  local _build_options=("${_options[@]/#-Dgallium-drivers=asahi,/-Dgallium-drivers=${_drv},}")
+  _build_options=("${_build_options[@]/#-Dvulkan-drivers=asahi,/-Dvulkan-drivers=${_drv},}")
   # Rusticl needs LLVM at runtime; native GL/Vulkan use the second tree.
-  local _tools_options=("${_options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=asahi,swrast}")
-  _tools_options=("${_tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=asahi,zink,softpipe}")
+  local _tools_options=("${_build_options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=${_drv},swrast}")
+  _tools_options=("${_tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=${_drv},zink,softpipe}")
   _tools_options=("${_tools_options[@]/#-Dgallium-va=*/-Dgallium-va=disabled}")
   _tools_options=("${_tools_options[@]/#-Dvulkan-layers=*/-Dvulkan-layers=}")
   _meson mesa tools "${_tools_options[@]}" -Dllvm=enabled -Ddraw-use-llvm=true -Dgallium-rusticl=true -Dbuild-tests=false
-  # Mesa moves the AGX sources from src/asahi to src/aurora; the tool keeps its name.
-  local _clc=src/asahi/clc/asahi_clc
-  [[ -d mesa/src/aurora/clc ]] && _clc=src/aurora/clc/asahi_clc
   ninja -C tools -j "${OMARCHY_BUILD_JOBS:-10}" \
     src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 "$_clc" \
     src/gallium/targets/rusticl/libRusticlOpenCL.so.1.0.0 \
@@ -80,7 +86,7 @@ build() {
     "vtn_bindgen2 = '$srcdir/tools/src/compiler/spirv/vtn_bindgen2'" \
     "asahi_clc = '$srcdir/tools/$_clc'" > tools.ini
 
-  _meson mesa build "${_options[@]}" --native-file tools.ini \
+  _meson mesa build "${_build_options[@]}" --native-file tools.ini \
     -Dgallium-rusticl=false -Dllvm=disabled -Ddraw-use-llvm=false -Dspirv-tools=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
     -Dbuild-tests=true
   meson compile -C build -j "${OMARCHY_BUILD_JOBS:-10}"
