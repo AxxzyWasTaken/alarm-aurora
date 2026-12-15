@@ -1,0 +1,169 @@
+diff -ru a/kernel-open/nvidia-drm/nvidia-drm-connector.c b/kernel-open/nvidia-drm/nvidia-drm-connector.c
+--- a/kernel-open/nvidia-drm/nvidia-drm-connector.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-connector.c
+@@ -1122,33 +1122,34 @@
+     struct drm_connector_state *state;
+     unsigned int content_protection;
+     unsigned int hdcp_content_type;
++    enum NvKmsContentProtection cp;
+     bool update_cp = false;
+     unsigned int cp_val;
+ 
+-    WARN_ON(!mutex_is_locked(&dev->mode_config.mutex));
+     WARN_ON(!drm_modeset_is_locked(&dev->mode_config.connection_mutex));
+ 
+     state = connector->state;
+     content_protection = state->content_protection;
+     hdcp_content_type = state->hdcp_content_type;
++    cp = READ_ONCE(nv_connector->cp);
+ 
+     if ((content_protection == DRM_MODE_CONTENT_PROTECTION_DESIRED) &&
+         (hdcp_content_type == DRM_MODE_HDCP_CONTENT_TYPE0)) {
+-        if ((nv_connector->cp == NVKMS_CONTENT_PROTECTION_HDCP1X_ON) ||
+-            (nv_connector->cp == NVKMS_CONTENT_PROTECTION_HDCP2X_TYPE0_ON) ||
+-            (nv_connector->cp == NVKMS_CONTENT_PROTECTION_HDCP2X_TYPE1_ON)) {
++        if ((cp == NVKMS_CONTENT_PROTECTION_HDCP1X_ON) ||
++            (cp == NVKMS_CONTENT_PROTECTION_HDCP2X_TYPE0_ON) ||
++            (cp == NVKMS_CONTENT_PROTECTION_HDCP2X_TYPE1_ON)) {
+             cp_val = DRM_MODE_CONTENT_PROTECTION_ENABLED;
+             update_cp = true;
+         }
+     } else if ((content_protection == DRM_MODE_CONTENT_PROTECTION_DESIRED) &&
+              (hdcp_content_type == DRM_MODE_HDCP_CONTENT_TYPE1)) {
+-        if (nv_connector->cp == NVKMS_CONTENT_PROTECTION_HDCP2X_TYPE1_ON) {
++        if (cp == NVKMS_CONTENT_PROTECTION_HDCP2X_TYPE1_ON) {
+             cp_val = DRM_MODE_CONTENT_PROTECTION_ENABLED;
+             update_cp = true;
+         }
+     } else if (content_protection == DRM_MODE_CONTENT_PROTECTION_ENABLED) {
+-        if ((nv_connector->cp == NVKMS_CONTENT_PROTECTION_OFF) || 
+-            (nv_connector->cp == NVKMS_CONTENT_PROTECTION_FAILED)) {
++        if ((cp == NVKMS_CONTENT_PROTECTION_OFF) ||
++            (cp == NVKMS_CONTENT_PROTECTION_FAILED)) {
+             cp_val = DRM_MODE_CONTENT_PROTECTION_DESIRED;
+             update_cp = true;
+         }
+diff -ru a/kernel-open/nvidia-drm/nvidia-drm-drv.c b/kernel-open/nvidia-drm/nvidia-drm-drv.c
+--- a/kernel-open/nvidia-drm/nvidia-drm-drv.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-drv.c
+@@ -814,15 +814,14 @@
+     struct drm_connector *connector;
+     struct drm_connector_list_iter conn_iter;
+ 
+-    mutex_lock(&dev->mode_config.mutex);
+     drm_modeset_lock(&dev->mode_config.connection_mutex, NULL);
+ 
+     drm_connector_list_iter_begin(dev, &conn_iter);
+ 
+     drm_for_each_connector_iter(connector, &conn_iter) {
+         struct nv_drm_connector *nv_connector = to_nv_connector(connector);
+-        if (nv_connector->cp_event_pending) {
+-            nv_connector->cp_event_pending = false;
++        if (xchg(&nv_connector->cp_event_pending, false)) {
++            smp_rmb();
+             nv_drm_connector_update_content_protection(nv_connector);
+         }
+     }
+@@ -830,7 +829,6 @@
+     drm_connector_list_iter_end(&conn_iter);
+ 
+     drm_modeset_unlock(&dev->mode_config.connection_mutex);
+-    mutex_unlock(&dev->mode_config.mutex);
+ }
+ 
+ static int nv_drm_dev_load(struct drm_device *dev)
+@@ -1206,20 +1204,35 @@
+          * all crtcs atomically.
+          */
+ 
++        /*
++         * Avoid drm_modeset_lock_all(): holding dev->mode_config.mutex across
++         * nv_drm_atomic_helper_disable_all() -> nv_drm_atomic_commit() can
++         * deadlock against events on nvidia-modeset/kthread_q ahead of
++         * NVKMS_EVENT_TYPE_FLIP_OCCURRED.
++         */
++#if NV_DRM_MODESET_LOCK_ALL_END_ARGUMENT_COUNT == 3
++        {
++            struct drm_modeset_acquire_ctx ctx;
++
++            err = 0;
++            DRM_MODESET_LOCK_ALL_BEGIN(dev, ctx, 0, err);
++            err = nv_drm_atomic_helper_disable_all(dev, &ctx);
++            DRM_MODESET_LOCK_ALL_END(dev, ctx, err);
++        }
++#else
+         drm_modeset_lock_all(dev);
+-
+-        if ((err = nv_drm_atomic_helper_disable_all(
++        err = nv_drm_atomic_helper_disable_all(
+                 dev,
+-                dev->mode_config.acquire_ctx)) != 0) {
+-
++                dev->mode_config.acquire_ctx);
++        drm_modeset_unlock_all(dev);
++#endif
++        if (err != 0) {
+             NV_DRM_DEV_LOG_ERR(
+                 nv_dev,
+                 "nv_drm_atomic_helper_disable_all failed with error code %d !",
+                 err);
+         }
+ 
+-        drm_modeset_unlock_all(dev);
+-
+         nvKms->releaseOwnership(nv_dev->pDevice);
+     } else {
+         int err = nv_drm_reset_input_colorspace(dev);
+diff -ru a/kernel-open/nvidia-drm/nvidia-drm-encoder.c b/kernel-open/nvidia-drm/nvidia-drm-encoder.c
+--- a/kernel-open/nvidia-drm/nvidia-drm-encoder.c
++++ b/kernel-open/nvidia-drm/nvidia-drm-encoder.c
+@@ -284,12 +284,15 @@
+     struct drm_device *dev = nv_dev->dev;
+     struct nv_drm_encoder *nv_encoder = NULL;
+ 
+-    mutex_lock(&dev->mode_config.mutex);
+-
++    /*
++     * Called from nv_drm_event_callback() on the single-threaded
++     * nvidia-modeset/kthread_q under nv_dev->lock (the only thread that adds
++     * encoders after load). Do not take dev->mode_config.mutex here, or a
++     * concurrent hotplug/modeset holding mode_config.mutex while waiting on
++     * connection_mutex will stall NVKMS_EVENT_TYPE_FLIP_OCCURRED delivery.
++     */
+     nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
+ 
+-    mutex_unlock(&dev->mode_config.mutex);
+-
+     if (nv_encoder == NULL) {
+         return;
+     }
+@@ -306,10 +309,14 @@
+     struct drm_device *dev = nv_dev->dev;
+     struct nv_drm_encoder *nv_encoder = NULL;
+ 
+-    mutex_lock(&dev->mode_config.mutex);
++    /*
++     * Called from nv_drm_event_callback() on the single-threaded
++     * nvidia-modeset/kthread_q under nv_dev->lock. Avoid taking
++     * dev->mode_config.mutex here so flip completion events queued behind
++     * content protection events cannot deadlock against a blocking commit.
++     */
+     nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
+     if (nv_encoder == NULL) {
+-        mutex_unlock(&dev->mode_config.mutex);
+         return;
+     }
+ 
+@@ -317,9 +324,9 @@
+      * Defer the DRM content protection update to a workqueue so that it
+      * doesn't block flip events while waiting for dev->mode_config.connection_mutex.
+      */
+-    nv_encoder->nv_connector->cp = cp;
+-    nv_encoder->nv_connector->cp_event_pending = true;
+-    mutex_unlock(&dev->mode_config.mutex);
++    WRITE_ONCE(nv_encoder->nv_connector->cp, cp);
++    smp_wmb();
++    WRITE_ONCE(nv_encoder->nv_connector->cp_event_pending, true);
+     schedule_delayed_work(&nv_dev->content_protection_event_work, 0);
+ }
+ 
