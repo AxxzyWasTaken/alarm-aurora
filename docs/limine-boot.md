@@ -92,6 +92,16 @@ It refreshes Limine's binary where it lives, the changed kernel copies (after ch
 `limine.conf`, and removes copies of kernels that are gone. On an install that has not run the migration it
 does nothing.
 
+To check the result without writing anything, run `sudo aurora-limine-check` after the first boot and after
+updates. It reads `limine.conf` and checks that `default_entry` names the entry `aurora-limine-update`
+puts first (linux-aurora, as a UKI under a CTXR window), that its file on the ESP is there and not empty,
+and that the UKI's `.linux`, `.initrd`, `.uname` and `.cmdline` are the installed `/boot` kernel and
+initramfs, that kernel's release and the current command line. For a `protocol: linux` entry it compares
+the copies instead. It also checks that `/boot`'s kernel is its release's `vmlinuz` and that Limine's
+binary in U-Boot's slot is the installed one, and reports a pending one-shot and a reboot that would change
+the running kernel. Exit 0 means every check passed, 1 that one failed. An install that does not use
+Aurora's Limine is skipped with exit 0; `--require` makes that a failure.
+
 ## One-shot boots
 
 `aurora-limine-oneshot get | set ID | clear` edits Limine's `LoaderEntryOneShot` in `ubootefi.var`. Limine
