@@ -10,12 +10,10 @@ spec.loader.exec_module(check)
 
 
 class MesaPatchTests(unittest.TestCase):
-    def test_recipes_list_the_radv_pad_patch(self):
+    def test_recipes_list_exactly_the_local_patches(self):
         for name in check.RECIPES:
-            names = [path.name for path in check.recipe_patches(name)]
-            self.assertIn('0001-radv-amdgpu-pad-page-cpu-page-size.patch', names, name)
-            for path in check.recipe_patches(name):
-                self.assertTrue(path.is_file(), path)
+            directory = ROOT / 'packages' / name
+            self.assertCountEqual(check.recipe_patches(name), directory.glob('*.patch'), name)
 
     def test_host_and_guest_carry_the_same_patches(self):
         host = {p.name: p.read_bytes() for p in check.recipe_patches('mesa-aurora')}
