@@ -539,6 +539,29 @@ class CheckBasicsTests(unittest.TestCase):
         self.assert_fails('minimal', lambda root: write(self.base / 'esp/EFI/BOOT/grub.cfg', PREAMBLE),
                           'by UUID on the startup disk')
 
+    def test_installer_esp_file_limit(self):
+        args = self.boot()
+        uki = 'Aurora/limine/linux-aurora/linux.efi'
+        limit = 64 * 1024 * 1024
+        # Sparse files reproduce the published desktop UKI sizes. The limit
+        # applies to every file, even one the default boot entry never uses.
+        for profile, name, size in [('kde', uki, 68_539_904), ('gnome', uki, 67_958_272),
+                                    ('minimal', 'm1n1/extra.bin', limit + 1)]:
+            with self.subTest(profile=profile):
+                path = self.base / 'esp' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open('wb') as stream:
+                    stream.truncate(size)
+                bad = self.check('--profile', profile, *args)
+                self.assertEqual(bad.returncode, 1, bad.stdout)
+                self.assertIn(f'{name} is {size} bytes', bad.stdout)
+                self.assertIn(str(limit), bad.stdout)
+                with path.open('wb') as stream:
+                    stream.truncate(limit)
+                ok = self.check('--profile', profile, *args)
+                self.assertEqual(ok.returncode, 0, ok.stdout)
+                path.unlink()
+
     def test_native_limine_esp_passes_and_catches_missing_files_or_dtb_path(self):
         esp = self.base / 'limine-esp'
         boot = self.base / 'limine-boot'

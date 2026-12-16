@@ -76,6 +76,12 @@ snapshot=$2
         self.assertLess(hook, initramfs)
         self.assertIn('if [[ $profile != arch-minimal ]]; then\n  # The splash theme', BUILD_IMAGE)
 
+    def test_desktop_initramfs_compression(self):
+        common = ROOT/'packages/aurora-boot/90-aurora.conf'
+        dropin = heredoc('etc/mkinitcpio.conf.d/95-aurora-plymouth.conf')
+        show = 'source "$1"; eval "$2"; printf "%s\\n" "$COMPRESSION" "${COMPRESSION_OPTIONS[@]}"'
+        self.assertEqual(bash(show, str(common), dropin).splitlines(), ['zstd', '-12', '-T2'])
+
     def test_plymouth_follows_systemd_and_keeps_the_aurora_hook_order(self):
         common = ROOT/'packages/aurora-boot/90-aurora.conf'
         dropin = heredoc('etc/mkinitcpio.conf.d/95-aurora-plymouth.conf')

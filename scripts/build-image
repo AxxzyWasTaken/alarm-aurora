@@ -280,6 +280,9 @@ for _aurora_hook in "${HOOKS[@]}"; do
 done
 HOOKS=("${_aurora_hooks[@]}")
 unset _aurora_hook _aurora_hooks
+# Keep the UKI with Plymouth below the installer's 64 MiB ESP file limit.
+COMPRESSION=zstd
+COMPRESSION_OPTIONS=(-12 -T2)
 EOF
 fi
 root_uuid=$(blkid -s UUID -o value "${loop}p3")
@@ -366,8 +369,7 @@ fi
 if $monitor_free; then
   python3 "$root/scripts/prepare-ctxr-stage2.py" "$root/out/$profile-installer/esp/m1n1"
 fi
-# GRUB finds /boot by UUID on the startup disk only, and every module, font
-# and file its configurations name is there, in the files the installer writes.
+# Check the boot configuration and file sizes on the final installer ESP.
 python3 "$root/scripts/check-basics.py" --profile "${profile#arch-}" --esp "$root/out/$profile-installer/esp" \
   --boot-image "$root/out/$profile-installer/boot.img" --boot-uuid "$boot_uuid" --efi-uuid "$efi_uuid" \
   --root-uuid "$root_uuid"

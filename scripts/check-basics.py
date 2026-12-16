@@ -8,7 +8,8 @@ filesystems the installer writes):
   locale     a UTF-8 default (/etc/locale.conf) that is actually generated
   terminal   desktops ship their terminal and its launcher
   wallpaper  GNOME's backgrounds and default picture; Plasma's wallpapers
-  boot       GRUB finds /boot by filesystem UUID on the startup disk only:
+  boot       every ESP file fits the native installer limit
+             GRUB finds /boot by filesystem UUID on the startup disk only:
              no partition number in the core, no lookup without a hint;
              every module, font, file and filesystem UUID its
              configurations name is in the image
@@ -1230,6 +1231,11 @@ def check_limine_boot(args):
 
 def check_boot(args):
     esp, uuid = Path(args.esp), args.boot_uuid.lower()
+    # Match aurora-installer's NativeESPFiles.swift per-file limit.
+    limit = 64 * 1024 * 1024
+    for path in sorted(esp.rglob('*')):
+        if path.is_file() and (size := path.stat().st_size) > limit:
+            return f'{path.relative_to(esp)} is {size} bytes, installer ESP limit is {limit} bytes'
     if args.grub_flavor == 'arch' and (esp / 'Aurora/limine/state').is_file():
         return check_limine_boot(args)
     read = boot_reader(args)
