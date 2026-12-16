@@ -436,10 +436,10 @@ def git_blob(path):
 
 # fedora-aurora packages/update-aura (aurora-silicon/fedora-aurora#193, #207, #226, #232, #251, #324, #368,
 # #372, #453, #520, #601, #625, #656, #693, #698; U-Boot source order: #857 and #862 backported to the #698
-# base, fedora-aurora 5cd9a7cc) as git blob ids: these files are shared with Fedora byte for byte.
+# base, fedora-aurora f0d6cf36) as git blob ids: these files are shared with Fedora byte for byte.
 FEDORA_BLOBS = {
-    'bootchain.py': 'fa391e668d2ed5e944bf0b52396c40c90f1c3dec',
-    'test_bootchain.py': '2a03de2a2d0d1952dc43e9992acf059c0934b4bb',
+    'bootchain.py': '1ea98f460405f5d92f64a47be9a40701d48fd0ba',
+    'test_bootchain.py': '40037b93ec7dc63f15bcbed0bb88a70364a1378b',
     'aurora-stage2-commit.service': '6f9de701f9485dc4b869e8b73f4ef35aa67dbeae',
     'aurora-stage2-guard.service': '693a255c2bedb707e55fb0e7db45ae9d9d87949d',
     'aurora-stage2-guard.timer': '02dfb37c3eb71a9531276a026b25c62ac84ef1cb',

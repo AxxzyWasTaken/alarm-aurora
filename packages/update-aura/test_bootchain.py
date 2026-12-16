@@ -728,6 +728,8 @@ class TrialTests(unittest.TestCase):
     def test_same_kernel_boot_input_updates_trial_after_commit(self):
         # aura, U-Boot and m1n1.conf updates keep the kernel but are new candidates.
         self.trial_setup()
+        # A live U-Boot built before the new one's source (uboot_downgrade_hold).
+        self.put('/usr/share/uboot/apple_m1/u-boot-nodtb.bin', b'U-Boot 2026.07 (Dec 01 2026 - 00:00:00 +0000)')
         self.sane()
         self.apply()
         self.trial_boot()
@@ -1753,13 +1755,40 @@ class Stage1PathTests(unittest.TestCase):
 
     def test_a_newer_or_unchanged_uboot_is_armed(self):
         for running, packaged in ((self.KEYED_870BD781, self.KEYED_1A09488A),
-                                  (self.FEDORA_89DAA88A, self.KEYED_870BD781),  # a live U-Boot of unknown source
-                                  (b'U-BOOT', self.KEYED_870BD781),  # no banner in the live Stage 2
                                   (self.FEDORA_89DAA88A, self.FEDORA_89DAA88A)):  # the same image
             with self.subTest(running=running, packaged=packaged):
                 self.uboot_case(running, packaged)
                 self.hook()
                 self.assert_armed()
+
+    def test_a_live_uboot_of_unknown_source_is_replaced_only_by_a_newer_source(self):
+        # No image is built before its source: a candidate whose source is a
+        # day newer than the live image's build is newer than the live source.
+        future = b'UBOOT\0U-Boot 2026.07-future-aaa.20261218133403-g0123456789ab (Dec 18 2026 - 13:34:03 +0000)\0'
+        changelog_day = b'UBOOT\0U-Boot 2026.07 (Dec 14 2026 - 00:00:00 +0000)\0'
+        for running, packaged, armed in ((self.FEDORA_89DAA88A, self.KEYED_870BD781, True),  # built Dec 09
+                                         (future, self.ALARM_870BD781, False),
+                                         (changelog_day, self.KEYED_870BD781, False),  # the same day
+                                         (b'U-BOOT', self.KEYED_870BD781, False)):  # no banner
+            with self.subTest(running=running, packaged=packaged):
+                self.uboot_case(running, packaged)
+                if armed:
+                    self.hook()
+                    self.assert_armed()
+                else:
+                    self.assert_kept(self.esp(), 'is of unknown source and the candidate')
+
+    def test_the_debian_aurora13_to_aurora14_repair_is_armed(self):
+        # Debian's 13-3 (44d2a3e6) and 14-2 (870bd781): no commit in either version.
+        aurora13 = b'DEB\0U-Boot 2026.07 (Dec 12 2026 - 08:30:00 +0000)\0'
+        aurora14 = b'DEB\0U-Boot 2026.07 (Dec 14 2026 - 09:00:00 +0000)\0'
+        with self.known_image(aurora13, '44d2a3e6247283cefdc2c94c337f2f69f5f8ccc3'), \
+                self.known_image(aurora14, '870bd78147ddbce0f8ef2e3aceb05f099df3835b'):
+            self.uboot_case(aurora13, aurora14)
+            self.hook()
+            self.assert_armed()
+            self.uboot_case(aurora14, aurora13)
+            self.assert_kept(self.esp(), "the candidate's U-Boot (source 2026-12-12 08:03:55 UTC 44d2a3e62472) is older")
 
     def test_an_older_source_is_not_written_by_direct_replacement_either(self):
         self.uboot_case(self.KEYED_1A09488A, self.KEYED_870BD781, version='1.0.0b3')  # No aura-try.
