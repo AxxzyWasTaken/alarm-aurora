@@ -71,7 +71,60 @@ class ArchUpdate(bootchain.Update):
             return path
         raise Refused(f'kernel {version} has no DTB directory')
 
+    def kernels_without_dtbs(self, images):
+        """Bootable kernels with no device trees to check Stage 2 against."""
+        return sorted(version for version, image in images.items()
+                      if image.is_file() and not self.path(f'/usr/lib/modules/{version}/dtbs').is_dir())
+
+    def without_dtbs_message(self, missing, images):
+        """Name every kernel without device trees and how to clear it.
+
+        A /boot/vmlinuz-<name> whose package is gone stays bootable (GRUB
+        lists every /boot/vmlinuz-*), so it is refused rather than skipped.
+        """
+        def shown(path):
+            return f'/{path.relative_to(self.root)}'
+        boot = self.path('/boot')
+        lines = []
+        stray, modules = [], []
+        for version in missing:
+            image = images[version]
+            if image.parent == boot:
+                stray.append(version)
+                lines.append(f'kernel {version} has no DTB directory ({shown(image)}: no installed '
+                             'kernel package provides it)')
+            else:
+                modules.append(version)
+                lines.append(f'kernel {version} has no DTB directory (/usr/lib/modules/{version}/dtbs '
+                             'is missing)')
+        lines.append("GRUB can boot each of these, so update-aura must check the new Stage 2's device "
+                     'trees against them. Stage 2 is kept. To fix it:')
+        if stray:
+            files = []
+            for name in stray:
+                files.append(f'/boot/vmlinuz-{name}')
+                # Exact names: a glob would also catch linux-aurora's for a stray linux.
+                files += [shown(boot / f'initramfs-{name}{suffix}.img') for suffix in ('', '-fallback')
+                          if (boot / f'initramfs-{name}{suffix}.img').is_file()]
+            lines.append('  a /boot/vmlinuz-* that no installed package provides is left over from a '
+                         'removed or hand-installed kernel: move it and its initramfs to a directory neither '
+                         'GRUB nor update-aura reads, '
+                         f'`sudo mkdir -p /boot/stray-kernels && sudo mv {" ".join(files)} '
+                         '/boot/stray-kernels/`, then `sudo grub-mkconfig -o /boot/grub/grub.cfg`')
+        for version in modules:
+            vmlinuz = f'/usr/lib/modules/{version}/vmlinuz'
+            lines.append(f'  {version}: install its device trees in /usr/lib/modules/{version}/dtbs/, '
+                         f'or remove the kernel (`pacman -Qo {vmlinuz}` names its package, '
+                         '`sudo pacman -R <package>` removes it)')
+        lines.append('Then run `sudo update-aura` again. No kernel is removed automatically')
+        return '\n'.join(lines)
+
     def plan(self):
+        # Name every kernel without device trees at once, rather than the first.
+        images = self.kernel_images()
+        missing = self.kernels_without_dtbs(images)
+        if missing:
+            raise Refused(self.without_dtbs_message(missing, images))
         try:
             return super().plan()
         except Refused as error:
