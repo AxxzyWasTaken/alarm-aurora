@@ -7,6 +7,7 @@ repeat the trial transactions on that layout: arm, commit on the trial boot,
 keep the live image after a fallback, the guard's reboot, the DT ABI guard and
 an aura update on the same kernel after a commit.
 """
+import gzip
 import hashlib
 import importlib.util
 import os
@@ -467,6 +468,30 @@ class ArchTrial(unittest.TestCase):
         self.assertTrue(self.target.read_bytes().startswith(b'AURA##aura_ver##1.0.0b12\0'))
         self.assertEqual(self.backup.read_bytes(), b'GOOD-STAGE2')
 
+
+    def test_uboot_is_ordered_by_source_on_both_paths(self):
+        # ALARM's live 870bd781 (built Dec 15 23:46) and 1a09488a (committed
+        # 13:34, built 16:25): by source 1a09488a is the newer one.
+        live = b'UBOOT\0U-Boot 2026.07-g870bd78147dd (Dec 15 2026 - 23:46:00 +0000)\0'
+        newer = b'UBOOT\0U-Boot 2026.07-aurora-src.20261215133403-g1a09488a581d (Dec 15 2026 - 13:34:03 +0000)\0'
+        older = b'UBOOT\0U-Boot 2026.07-aurora-src.20261213213319-g6b1f3670f231 (Dec 13 2026 - 21:33:19 +0000)\0'
+        for stage1, packaged, armed in (('1.0.0b8', newer, True), ('1.0.0b8', older, False),
+                                        ('1.0.0b3', newer, True), ('1.0.0b3', older, False)):
+            with self.subTest(stage1=stage1, packaged=packaged):
+                self.setUp()
+                self.trial_setup()
+                self.put('/proc/device-tree/chosen/aura,stage1-version', f'{stage1}\0'.encode())
+                tree = bootchain.FDT_MAGIC + (40).to_bytes(4, 'big') + bytes(32)
+                composed = b'AURA' + tree + gzip.compress(live, mtime=0) + b'display=120\n'
+                self.target.write_bytes(composed)
+                self.put('/usr/lib/asahi-boot/u-boot-nodtb.bin', packaged)
+                with patch('builtins.print'):
+                    self.apply()
+                if stage1 == '1.0.0b8':
+                    self.assertEqual(self.marker.exists(), armed)
+                    self.assertEqual(self.target.read_bytes(), composed)
+                else:
+                    self.assertEqual(self.target.read_bytes() != composed, armed)
 
 if __name__ == '__main__':
     unittest.main()

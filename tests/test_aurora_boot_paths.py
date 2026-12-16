@@ -22,5 +22,17 @@ class AuroraBootPayloadPathsTests(unittest.TestCase):
                       '"$pkgdir/usr/lib/asahi-boot-j700/u-boot-nodtb.bin"\n', text)
 
 
+    def test_uboot_carries_the_source_key_update_aura_orders_by(self):
+        # update-aura's uboot_source() reads -aurora-src.<UTC commit time>-g<commit> from the banner.
+        text = (ROOT / 'packages/uboot-aurora/PKGBUILD').read_text()
+        prepare = text.split('prepare() {\n', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('[[ $(git rev-parse HEAD) == "$_commit" ]]\n', prepare)
+        self.assertIn("printf -- '-aurora-src.%s-g%.12s", prepare)
+        self.assertIn('"$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)" "$_commit" > .scmversion',
+                      prepare)
+        build = text.split('build() {\n', 1)[1].split('\n}\n', 1)[0]
+        self.assertLess(build.index('SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)\n  export SOURCE_DATE_EPOCH\n'),
+                        build.index('apple_m1_defconfig'))
+
 if __name__ == '__main__':
     unittest.main()

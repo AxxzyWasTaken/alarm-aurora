@@ -1,6 +1,6 @@
 pkgname=uboot-aurora
 pkgver=2026.07.aurora15
-pkgrel=6
+pkgrel=7
 pkgdesc='Aurora common Apple Silicon U-Boot with Neo MTP handoff'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
@@ -14,8 +14,20 @@ makedepends=('git' 'bc' 'dtc' 'python' 'python-pyelftools' 'swig' 'openssl')
 options=('!strip' '!debug')
 source=("u-boot::git+$url.git#commit=$_commit")
 sha256sums=('SKIP')
+prepare() {
+  cd u-boot
+  # update-aura orders U-Boot images by source, never by build time: put the
+  # source commit's UTC commit time and the commit in the version (.scmversion
+  # replaces the -g<commit> U-Boot would add), and build at that time.
+  [[ $(git rev-parse HEAD) == "$_commit" ]]
+  printf -- '-aurora-src.%s-g%.12s\n' \
+    "$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)" "$_commit" > .scmversion
+}
 build() {
   cd u-boot
+  local SOURCE_DATE_EPOCH
+  SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+  export SOURCE_DATE_EPOCH
   # OpenSSL 4 removed the ENGINE API that the host image tools (mkimage,
   # dumpimage, fit_info) still call. Its headers keep stubs for that code
   # behind OPENSSL_ENGINE_STUBS: an engine is never found, PEM keys work.
