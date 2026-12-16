@@ -14,7 +14,7 @@
 #  - build v7 with thumb
 
 # Source and split-package manifests from Arch Linux ARM extra/gstreamer at
-# efe7311f905231e587cfc7c54cd64524bed20374 (1.28.9-3).
+# 422a1b2be9a4e907fc78fc5fc56ed4a9d7155478 (1.28.10-2).
 # The six packages share an exact dependency on gst-plugins-bad-libs.
 # Keep exact dependencies on the unmodified split packages at the ALARM
 # release. Update this recipe with the stock GStreamer package set.
@@ -27,9 +27,9 @@ pkgname=(
   gst-plugin-va
   gst-devtools
 )
-pkgver=1.28.9
-pkgrel=3.1
-_stock_pkgrel=3
+pkgver=1.28.10
+pkgrel=2.1
+_stock_pkgrel=2
 pkgdesc="Multimedia graph framework"
 url="https://gstreamer.freedesktop.org/"
 arch=(aarch64)
@@ -204,13 +204,11 @@ checkdepends=(xorg-server-xvfb)
 source=(
   "https://gitlab.freedesktop.org/gstreamer/gstreamer/-/archive/$pkgver/gstreamer-$pkgver.tar.gz"
   0001-HACK-meson-Disable-broken-tests.patch
-  0002-spandsp-Build-with-spandsp-3.patch
   0001-codecs-vp9-error-on-unsupported-inter-frame-resize.patch
 )
 b2sums=(
-  '0b5a0a4e6e272168bfe6473c7e51be6b73a0d263c08c783b366b8a5030cce76c967f13b4bae004e154d1d62269e1491e1d8298781352e69c5265607e96567835'
-  'e72bc27b05782637affe803ae36648bded04587c945dfc129ae8d6d11bb8e402dc87266ad6ef57776ca6df0010871e01c6033811a7958468a536629fc813d2dc'
-  '481ab72e967dddbb948de177f7a14236f4587d1c4066ba1a9cdf6a7951a1e614ef2f30c3e51eaec2c44b5c6a0ea09c6e244183d7dad04b471a52abf220a1b8e2'
+  'c3597781ec0312a54b7a67061824ca1ae8448981ff58a247fc76c10501478652270926f7404973564f72061867696b205dc12124b8c0383976f00efa24a878de'
+  'df25383dc8c77f8b4b31e634001abd1438d88eb9cc42c55473ce8b6461db506e234ffd4905a00fe3c434a0ce63e187ccb38d37ed7808bd7be3c3e4c02f426b8c'
   'e4f58071910407956a1dfa47325b1c10a2641f56837aafb871eedad0d914b87317daf81d44dd33d8859b04e0c698a8471f3b6c813be5e97c3d63b09f56564b53'
 )
 

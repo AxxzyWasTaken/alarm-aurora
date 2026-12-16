@@ -55,10 +55,12 @@ class ProResV4l2Tests(unittest.TestCase):
         depends = recipe('gst-plugins-good', 'printf "%s\\n" "${depends[@]}"').split()
         # ALARM's split packages pin each other at pkgver-pkgrel; this one
         # must not, or ALARM's next GStreamer rebuild cannot install.
-        self.assertIn('gstreamer>=1.28.9', depends)
-        self.assertIn('gst-plugins-base-libs>=1.28.9', depends)
+        pkgver = recipe('gst-plugins-good', 'echo "$pkgver"').strip()
+        self.assertIn(f'gstreamer>={pkgver}', depends)
+        self.assertIn(f'gst-plugins-base-libs>={pkgver}', depends)
         self.assertFalse([d for d in depends if d.startswith('gst') and '=' in d and '>=' not in d])
-        self.assertEqual(recipe('gst-plugins-good', 'echo "$pkgver-$pkgrel"').strip(), '1.28.9-3.2')
+        # ALARM's pkgrel N becomes N.M here, so this build sorts above ALARM's.
+        self.assertRegex(recipe('gst-plugins-good', 'echo "$pkgrel"').strip(), r'^[0-9]+\.[0-9]+$')
         build = recipe('gst-plugins-good', 'declare -f build')
         # ALARM ships these plugins in gst-plugin-gtk, -qmlgl and -qml6.
         for option in ('gtk3', 'qt5', 'qt6'):
