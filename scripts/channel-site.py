@@ -5,7 +5,10 @@ GitHub Pages serves one site per repository, so every deployment publishes all
 channels: testing/aarch64 and stable/aarch64, each a byte-for-byte copy of an
 immutable signed snapshot release. `assemble` downloads and authenticates them
 and writes the next channel state; `record` commits that state after Pages
-has accepted the site.
+has accepted the site. `served` runs after the Pages deployment and waits
+until the public site serves exactly the signed databases just deployed: a
+cache can keep serving the previous snapshot for a while after Pages reports
+success (Debian M6 U-Boot, 2026-12-16).
 """
 import argparse
 import base64
@@ -18,7 +21,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
@@ -29,6 +35,11 @@ import edgelib  # noqa: E402
 TAG = re.compile(r'testing-[A-Za-z0-9._-]+')
 SITE_BUDGET = 900_000_000
 CHANNELS = ('testing', 'stable', 'edge')
+SITE_URL = 'https://aurorasilicon.org/alarm-aurora'
+# What pacman fetches as a repository's metadata: -Sy reads <db>.db (and its
+# signature), -Fy reads <db>.files; the .tar.gz names are the same archives.
+METADATA_SUFFIXES = ('.db', '.db.sig', '.db.tar.gz', '.db.tar.gz.sig',
+                     '.files', '.files.sig', '.files.tar.gz', '.files.tar.gz.sig')
 # Stable promotions require official upstream release tags so tip tracking on
 # Testing/Edge never moves Stable on ordinary branch merges.
 STABLE_RELEASE_TAGS = {
@@ -403,6 +414,91 @@ def assemble(args):
     print('\n'.join(summary))
 
 
+def served_files(site):
+    """{site path: bytes} of every channel's signed metadata under site, and channels.json."""
+    site = Path(site)
+    files = {}
+    for channel in CHANNELS:
+        directory = site / channel / 'aarch64'
+        if not directory.is_dir():
+            continue
+        name = database(channel)
+        for required in ('.db', '.db.sig'):
+            if not (directory / (name + required)).is_file():
+                raise SystemExit(f'{directory} has no {name}{required}')
+        for suffix in METADATA_SUFFIXES:
+            path = directory / (name + suffix)
+            if path.is_symlink() or path.exists() and not path.is_file():
+                raise SystemExit(f'{path} is not a regular file')
+            if path.is_file():
+                files[f'{channel}/aarch64/{name}{suffix}'] = path.read_bytes()
+    if not files:
+        raise SystemExit(f'{site} holds no channel metadata')
+    if (site / 'channels.json').is_file():
+        files['channels.json'] = (site / 'channels.json').read_bytes()
+    return files
+
+
+def public_get(url, bust=False):
+    """GET url from the public site, or None on 404. bust asks past any cache."""
+    if urllib.parse.urlsplit(url).scheme != 'https':
+        raise SystemExit(f'refusing a URL that is not https: {url}')
+    headers = {'User-Agent': 'aurora-update-automation'}
+    if bust:
+        url += ('&' if '?' in url else '?') + f'served-check={time.time_ns()}'
+        headers.update({'Cache-Control': 'no-cache', 'Pragma': 'no-cache'})
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
+def short(data):
+    return hashlib.sha256(data).hexdigest()[:16] if data is not None else 'nothing (404)'
+
+
+def check_served(site, site_url=SITE_URL, wait=2700, interval=30, fetch=public_get,
+                 sleep=time.sleep, clock=time.monotonic):
+    """Wait until site_url serves every metadata file under site byte for byte.
+
+    Each file must match both as pacman fetches it (through any cache) and
+    past the cache. Returns {path: sha256} once all do; fails at the deadline.
+    """
+    pending = served_files(site)
+    base = site_url.rstrip('/')
+    deadline = clock() + wait
+    served = {}
+    while True:
+        reasons = []
+        for path, deployed in pending.items():
+            if path in served:
+                continue
+            reason = None
+            for bust in (False, True):
+                try:
+                    answer = fetch(f'{base}/{path}', bust)
+                except (urllib.error.URLError, OSError) as error:
+                    reason = f'cannot read {base}/{path}: {error}'
+                    break
+                if answer != deployed:
+                    reason = (f'{base}/{path} {"past the cache " if bust else ""}serves {short(answer)}, '
+                              f'not {short(deployed)}')
+                    break
+            if reason is None:
+                served[path] = hashlib.sha256(deployed).hexdigest()
+                print(f'{base}/{path}: serves {served[path][:16]}', file=sys.stderr)
+            else:
+                reasons.append(reason)
+        if not reasons:
+            return served
+        if clock() >= deadline:
+            raise SystemExit('the public site does not serve this deployment yet:\n' + '\n'.join(reasons))
+        sleep(interval)
+
+
 def record(args):
     state = json.loads(Path(args.state).read_text())
     if state.get('repository') != args.repository:
@@ -425,7 +521,7 @@ def main():
     build.add_argument('--min-soak-hours', type=float, default=0.0)
     build.add_argument('--site', required=True)
     build.add_argument('--work', required=True)
-    build.add_argument('--site-url', default='https://aurorasilicon.org/alarm-aurora')
+    build.add_argument('--site-url', default=SITE_URL)
     build.add_argument('--state-out', required=True)
     build.add_argument('--edge-train', help="aurora-distributions' adopted site/installer/edge-train.json")
     store = commands.add_parser('record')
@@ -434,6 +530,11 @@ def main():
     base = commands.add_parser('edge-base', help='verify and record the immutable Edge base')
     base.add_argument('--tag', required=True)
     base.add_argument('--work', type=Path, required=True)
+    public = commands.add_parser('served', help='wait until the public site serves the deployed databases')
+    public.add_argument('--site', type=Path, required=True,
+                        help="the deployed site's metadata (each channel's signed databases, channels.json)")
+    public.add_argument('--site-url', default=SITE_URL)
+    public.add_argument('--wait', type=int, default=2700, help='how long to wait, in seconds')
     image = commands.add_parser('edge-image', help='authenticate an Edge overlay and its Testing base for images.yml')
     image.add_argument('--edge-snapshot', required=True)
     image.add_argument('--release-tag', required=True)
@@ -451,6 +552,9 @@ def main():
                                                  args.output, args.work, home, fingerprint)))
     elif args.command == 'assemble':
         assemble(args)
+    elif args.command == 'served':
+        served = check_served(args.site, args.site_url, args.wait)
+        print(json.dumps(served, indent=2, sort_keys=True))
     else:
         record(args)
 
