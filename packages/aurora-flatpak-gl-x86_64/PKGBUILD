@@ -4,7 +4,7 @@
 # Mac (see its aurora-flatpak-gl helper).
 pkgname=aurora-flatpak-gl-x86_64
 epoch=1
-pkgver=27.0.0_devel.202612160211.76276c815f2
+pkgver=27.0.0_devel.202612160758.64e8a270a70
 pkgrel=1
 pkgdesc='Aurora Mesa x86_64 Flatpak GL extension for Freedesktop 25.08 and 26.08, for apps under FEX'
 arch=('any')
@@ -13,8 +13,8 @@ license=('MIT')
 makedepends=('flatpak' 'flatpak-builder' 'dbus' 'python')
 # The extension is x86_64 and runs against the Freedesktop runtime, not this host.
 options=('!strip' '!debug')
-_commit=76276c815f2e96130959e3107e462049ce56afeb
-_sha256=4d18d248a8a15294312016cb9fddd3267221f98d77f77cb784f835ba55fe17d7
+_commit=64e8a270a70550f285b059c0f15790ddab4cf34b
+_sha256=5c48a012c227a170773b7d17d955680ecaa484b9fc15c7295b43104e6b4fc217
 source=(build-extension.sh org.freedesktop.Platform.GL.aurora.yml.in validate-tree.py LICENSE)
 sha256sums=('286a325f3653a5babacf51afd496bd935f56a887df6e2dfea31637c179f9200d'
             'f74bdc75fdd526d3567fd1d0e85e463f9329c0ec5579ef76a3212c99f8c22433'
