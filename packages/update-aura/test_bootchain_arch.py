@@ -168,6 +168,45 @@ class ArchLayout(unittest.TestCase):
             self.apply()
         self.unchanged()
 
+    def test_every_kernel_without_dtbs_is_named_with_its_fix(self):
+        # hardware-validation#129 F3: lab kernels left in /boot stopped the
+        # run, and the refusal named one of them and no fix.
+        self.kernel('7.3.0-1-1-ARCH', pkgbase='linux-aurora')
+        self.put('/boot/initramfs-linux-aurora.img', b'the packaged kernel initramfs')
+        self.put('/boot/vmlinuz-linux', b'a lab kernel')
+        self.put('/boot/initramfs-linux.img', b'its initramfs')
+        self.put('/boot/initramfs-linux-fallback.img', b'its fallback initramfs')
+        self.put('/boot/vmlinuz-lab-7.2', b'another lab kernel')
+        self.put('/usr/lib/modules/7.4.0-1-1-ARCH/vmlinuz', b'no trees')
+        with self.assertRaises(bootchain.Refused) as refused:
+            self.apply()
+        self.unchanged()
+        message = str(refused.exception).splitlines()
+        self.assertEqual(message[:3], [
+            'kernel 7.4.0-1-1-ARCH has no DTB directory (/usr/lib/modules/7.4.0-1-1-ARCH/dtbs is missing)',
+            'kernel lab-7.2 has no DTB directory (/boot/vmlinuz-lab-7.2: no installed kernel package provides it)',
+            'kernel linux has no DTB directory (/boot/vmlinuz-linux: no installed kernel package provides it)'])
+        # The packaged kernel's own initramfs is never in the command.
+        self.assertIn('`sudo mkdir -p /boot/stray-kernels && sudo mv /boot/vmlinuz-lab-7.2 /boot/vmlinuz-linux '
+                      '/boot/initramfs-linux.img /boot/initramfs-linux-fallback.img /boot/stray-kernels/`, '
+                      'then `sudo grub-mkconfig -o /boot/grub/grub.cfg`', message[4])
+        self.assertEqual(message[5], '  7.4.0-1-1-ARCH: install its device trees in '
+                         '/usr/lib/modules/7.4.0-1-1-ARCH/dtbs/, or remove the kernel '
+                         '(`pacman -Qo /usr/lib/modules/7.4.0-1-1-ARCH/vmlinuz` names its package, '
+                         '`sudo pacman -R <package>` removes it)')
+        self.assertEqual(message[6], 'Then run `sudo update-aura` again. No kernel is removed automatically')
+        self.assertEqual(len(message), 7)
+
+    def test_moving_the_stray_kernel_away_clears_the_refusal(self):
+        self.kernel('7.3.0-1-1-ARCH', pkgbase='linux-aurora')
+        stray = self.put('/boot/vmlinuz-linux', b'a lab kernel')
+        with self.assertRaisesRegex(bootchain.Refused, 'kernel linux has no DTB directory'):
+            self.apply()
+        (self.root / 'boot/stray-kernels').mkdir()
+        stray.rename(self.root / 'boot/stray-kernels/vmlinuz-linux')
+        self.apply()
+        self.assertTrue(self.target.read_bytes().startswith(b'AURA'))
+
     def test_boot_image_of_an_installed_package_is_that_kernel(self):
         self.kernel('7.3.0-1-1-ARCH', pkgbase='linux-aurora')
         self.apply()
