@@ -14,7 +14,7 @@ check() {
   grep -Fq 'grep -Fq "[deep]" /sys/power/mem_sleep' aurora-m5-sleep-policy.service
   grep -Fxq 'HandleLidSwitch=suspend' 01-aurora-m5-lid.conf
   grep -Fxq 'HandleLidSwitchExternalPower=suspend' 01-aurora-m5-lid.conf
-  ! grep -Fq 'HandleLidSwitchDocked' 01-aurora-m5-lid.conf
+  ! grep -Eq '^[[:space:]]*HandleLidSwitchDocked[[:space:]]*=' 01-aurora-m5-lid.conf
 }
 package() {
   install -Dm644 aurora-m5-sleep-policy.service "$pkgdir/usr/lib/systemd/system/aurora-m5-sleep-policy.service"
