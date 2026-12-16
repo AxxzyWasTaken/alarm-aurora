@@ -38,8 +38,8 @@ class M5PlatformConfigTests(unittest.TestCase):
 
     def test_the_lid_suspends_and_the_sleep_mode_is_left_to_the_kernel(self):
         lid = ini(PKG / '01-aurora-m5-lid.conf')['Login']
-        self.assertEqual(dict(lid), {'HandleLidSwitch': 'suspend', 'HandleLidSwitchExternalPower': 'suspend',
-                                     'HandleLidSwitchDocked': 'suspend'})
+        self.assertEqual(dict(lid), {'HandleLidSwitch': 'suspend', 'HandleLidSwitchExternalPower': 'suspend'})
+        self.assertNotIn('HandleLidSwitchDocked', lid)
         for gone in ('50-aurora-m5-rtc-safety', '90-aurora-m5-deep.conf', 'aurora-m5-sleep.conf'):
             self.assertFalse((PKG / gone).exists(), gone)
         self.assertNotIn('backup=', (PKG / 'PKGBUILD').read_text())

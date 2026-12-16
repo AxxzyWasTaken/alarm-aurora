@@ -1,6 +1,6 @@
 pkgname=aurora-m5-platform-config
 pkgver=1
-pkgrel=3
+pkgrel=4
 pkgdesc='Lid policy for kernel-selected deep sleep'
 arch=('any')
 license=('MIT')
@@ -8,11 +8,13 @@ url='https://github.com/aurora-silicon/alarm-aurora'
 depends=('systemd' 'coreutils' 'grep')
 install=aurora-m5-platform-config.install
 source=('aurora-m5-sleep-policy.service' '01-aurora-m5-lid.conf' 'README.md' 'LICENSE')
-sha256sums=('81ba53560e76312b4c1fc400bb7dcfdf40ec1f3547900558702a5b5ec9f34a3e' 'c8e717b76b189d2ed4ca7f52de72c676f29b9f7306d77e96632d47a45953d860' '0da591e29d54c7d6084877f195198bc0f7134af524b983caee4da0f72387b83f' '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9')
+sha256sums=('81ba53560e76312b4c1fc400bb7dcfdf40ec1f3547900558702a5b5ec9f34a3e' '2bd66edb20ac0c3483ed1ae7d05d6b9532ac231399e26c2329dd7f730794793e' '24210966a68d877123d86bfcce89911a2f39053942835d4967f539db0175e7bf' '811207d92b81da5b5e97cdfa52542769d8783325da5b422262ccecfa2d23c5a9')
 check() {
   grep -Fxq 'RemainAfterExit=yes' aurora-m5-sleep-policy.service
   grep -Fq 'grep -Fq "[deep]" /sys/power/mem_sleep' aurora-m5-sleep-policy.service
-  grep -Fxq 'HandleLidSwitchDocked=suspend' 01-aurora-m5-lid.conf
+  grep -Fxq 'HandleLidSwitch=suspend' 01-aurora-m5-lid.conf
+  grep -Fxq 'HandleLidSwitchExternalPower=suspend' 01-aurora-m5-lid.conf
+  ! grep -Eq '^[[:space:]]*HandleLidSwitchDocked[[:space:]]*=' 01-aurora-m5-lid.conf
 }
 package() {
   install -Dm644 aurora-m5-sleep-policy.service "$pkgdir/usr/lib/systemd/system/aurora-m5-sleep-policy.service"

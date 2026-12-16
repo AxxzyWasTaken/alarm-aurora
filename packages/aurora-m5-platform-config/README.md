@@ -6,8 +6,10 @@ deep mode once the platform sleep driver admits it. The policy requires
 `[deep]`, so kernels that select s2idle keep their normal lid settings
 even if they also advertise a testable deep mode.
 
-Logind handles lid-close events from a registered lid switch. On battery,
-AC or a dock, a lid close then asks logind to suspend. GNOME and Plasma can
+Logind handles lid-close events from a registered lid switch. On battery
+or AC, a lid close then asks logind to suspend; docked lid close
+(`HandleLidSwitchDocked`) is left at systemd's default (`ignore`) so
+clamshell use with an external display stays awake. GNOME and Plasma can
 handle the lid through their own policies.
 
 The package leaves the Linux sleep mode and RTC wake alarms to their
