@@ -294,8 +294,9 @@ class PeripheralAdmissionTests(unittest.TestCase):
     def test_handoff_waits_for_the_esp_not_for_udev_to_settle(self):
         unit = (PACKAGE / 'aurora-vendor-firmware.service').read_text()
         self.assertNotIn('systemd-udev-settle', unit)
+        self.assertNotIn('After=systemd-udevd.service systemd-udev-trigger.service', unit)
         for line in ('Wants=systemd-udevd.service systemd-udev-trigger.service',
-                     'After=systemd-udevd.service systemd-udev-trigger.service'):
+                     'After=systemd-udevd.service'):
             self.assertIn(line, unit.splitlines())
         script = (PACKAGE / 'load-vendor-firmware').read_text()
         self.assertIn('udevadm wait --timeout=60 "$device"', script)

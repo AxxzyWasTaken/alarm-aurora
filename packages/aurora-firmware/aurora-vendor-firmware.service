@@ -2,7 +2,7 @@
 Description=Extract this Mac's firmware before Aurora peripheral admission
 DefaultDependencies=no
 Wants=systemd-udevd.service systemd-udev-trigger.service
-After=systemd-udevd.service systemd-udev-trigger.service
+After=systemd-udevd.service
 Before=sysroot.mount cryptsetup-pre.target aurora-initrd-root.service
 [Service]
 Type=oneshot

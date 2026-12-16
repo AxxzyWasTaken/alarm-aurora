@@ -1,6 +1,6 @@
 pkgname=aurora-firmware
 pkgver=20261018
-pkgrel=17
+pkgrel=18
 pkgdesc='Aurora target-device firmware and peripheral admission'
 arch=('any')
 license=('MIT')
@@ -10,7 +10,7 @@ url='https://github.com/aurora-silicon/alarm-aurora'
 conflicts=('asahi-fwextract' 'aurora-fwextract')
 replaces=('asahi-fwextract' 'aurora-fwextract')
 source=('aurora-firmware-order.conf' 'aurora-peripheral-firmware.sh' 'aurora-peripherals.service' '90-aurora-peripherals.preset' 'aurora-vendor.install' 'load-vendor-firmware' 'aurora-vendor-firmware.service' 'aurora-firmware.hook')
-sha256sums=('d58309604f3c3bac248346ebe49db7f417e32d8e44186be4c6cdc3ac9cee9827' 'ddf40220cdd47086b72d421f5d630db3a06e51b195120106462f411644d6e291' 'ddd817f8c70ec4efc4ea62cc5957cb065a11d9c2156f0d31e4113dd6a9f0708f' '39a5034afd1d2cd03475bb1cd46c56c6695e5c315cd027319f2d29017e854db6' 'bdb3dec448c9ea8f3f9bc75c2d5c6e7ec6b4544e4e86c9c561660cda773db9c1' '96bbcdf65c37694f735eff34cbd1a6a0e3898bcf4d18bffed081d57853ef8dcb' 'a2baaea4fd36dfcba27f7cd971991e48ad7406befa277bd382ac29d1004a04ac' 'e3dc341f45bad5ba93579da22ea7564be3c2d14abcefb7388b68879fcc3d3dd5')
+sha256sums=('d58309604f3c3bac248346ebe49db7f417e32d8e44186be4c6cdc3ac9cee9827' 'ddf40220cdd47086b72d421f5d630db3a06e51b195120106462f411644d6e291' 'ddd817f8c70ec4efc4ea62cc5957cb065a11d9c2156f0d31e4113dd6a9f0708f' '39a5034afd1d2cd03475bb1cd46c56c6695e5c315cd027319f2d29017e854db6' 'bdb3dec448c9ea8f3f9bc75c2d5c6e7ec6b4544e4e86c9c561660cda773db9c1' '96bbcdf65c37694f735eff34cbd1a6a0e3898bcf4d18bffed081d57853ef8dcb' '587e8d23ac5ec69d361860a649cfc4a2c58a7d83abfb054bb6c6c6589f72e619' 'e3dc341f45bad5ba93579da22ea7564be3c2d14abcefb7388b68879fcc3d3dd5')
 package() {
   depends=('bash' 'update-aura' 'kmod' 'wireless-regdb' 'cpio' 'util-linux')
   install -Dm644 aurora-firmware-order.conf "$pkgdir/usr/lib/modprobe.d/aurora-firmware-order.conf"
