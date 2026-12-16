@@ -53,6 +53,7 @@ class FinishedPayloadTests(unittest.TestCase):
             (self.layer / f'usr/{libdir}/libEGL_mesa.so.0').symlink_to('libEGL_mesa.so.0.0.0')
             self.write(f'usr/share/vulkan/icd.d/asahi_icd.{icd_arch}.json',
                        json.dumps({'ICD': {'library_path': f'/usr/{libdir}/libvulkan_asahi.so'}}))
+        self.write('usr/lib32/locale/locale-archive', b'\0C.utf8\0en_US.utf8\0')
         self.provider = {'graphics_provider_v0': {'root': './', 'architectures': architectures}}
         self.write('graphics_provider.json', json.dumps(self.provider))
 
@@ -75,6 +76,23 @@ class FinishedPayloadTests(unittest.TestCase):
             result, out, err = self.cli(option, root)
             self.assertEqual((result, err), (0, ''))
             self.assertIn('FEX guest payload: OK', out)
+        self.assertEqual(self.errors(), '')
+
+    def test_i686_locale_archive_is_required(self):
+        (self.layer / 'usr/lib32/locale/locale-archive').unlink()
+        self.assertIn('usr/lib32/locale/locale-archive: missing packaged path', self.errors())
+
+    def test_i686_locale_archive_has_en_us(self):
+        self.write('usr/lib32/locale/locale-archive', b'\0C.utf8\0')
+        self.assertIn('usr/lib32/locale/locale-archive: archive lacks en_US.utf8', self.errors())
+
+    def test_layer_keeps_the_host_x86_64_locale_archive_visible(self):
+        for make in (lambda path: path.mkdir(parents=True),
+                     lambda path: path.symlink_to('../lib32/locale')):
+            path = self.layer / 'usr/lib/locale'
+            make(path)
+            self.assertIn('usr/lib/locale: hides the host locale archive', self.errors())
+            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
         self.assertEqual(self.errors(), '')
 
     def test_input_root_is_explicit(self):
