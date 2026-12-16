@@ -673,6 +673,18 @@ class Recipes(unittest.TestCase):
             self.assertEqual(tag, f'1.0.0b18-2-g{short}')
             self.assertEqual(bootchain.bootchain.aura_release(tag, aura=True), (1, 0, 0, 0, 18, 0, 2))
 
+            git('tag', 'v1.0.0b18.2', 'HEAD~1')
+            git('tag', 'v1.0.0b18.3-rc1')
+            tag, short = eval_tag()
+            self.assertEqual(tag, f'1.0.0b18.2-1-g{short}')
+            git('tag', 'v1.0.0b18.3')
+            tag, _ = eval_tag()
+            self.assertEqual(tag, '1.0.0b18.3')
+            self.assertTrue(bootchain.bootchain.aura_is_older(
+                '1.0.0b18.2', tag, running_aura=True))
+            git('tag', 'v1.0.0b18.10')
+            self.assertEqual(eval_tag()[0], '1.0.0b18.10')
+
             (repo / 'VERSION').write_text('1.0.0b19\n')
             git('add', 'VERSION')
             git('commit', '-q', '-m', 'bump')

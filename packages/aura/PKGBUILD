@@ -1,13 +1,13 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
-pkgver=1.0.0b21.r20261216
-pkgrel=1
+pkgver=1.0.0b21.r20261217
+pkgrel=2
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aura'
 license=('MIT' 'GPL-2.0-only')
-_commit=f05476d78a5895096ebc2177796628c6c24ca3ac
+_commit=a50b4a4c0409af57336935e3d7b46594c9d276a1
 _stage1_commit=4dbe902be7f3acf7f17b06449001354798955908
 # 1 once the pinned source has no monitor (aura#77); prepare() checks it. Such an
 # aura moves the kernel into the CTXR window, so it requires a kernel built with
@@ -33,7 +33,7 @@ source=("aura::git+$url.git#commit=$_commit"
         "$_stage1_release_zip::$url/releases/download/$_stage1_release_tag/$_stage1_release_zip"
         build-qualification.json
         validate-qualification.py)
-sha256sums=('SKIP' 'SKIP' '061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930' '5b0bfa0fe1133195d644fddaa261982b1a847d0711b1a104f56f29014c7cbae6' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
+sha256sums=('SKIP' 'SKIP' '061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930' 'd490887789b77227294b0c084388e9954bf44254745580bb661c9a802c60e419' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
 prepare() {
   rustup toolchain install stable --profile minimal --target aarch64-unknown-none-softfloat
   [[ $(git -C aura rev-parse HEAD) == "$_commit" ]]
@@ -48,12 +48,16 @@ prepare() {
 build() {
   cd aura
   export RUSTUP_TOOLCHAIN=stable
-  # Label post-tag builds <VERSION>-<count>-g<commit> (matching aura's version.sh,
-  # aurora-silicon/aura#643) so Stage 2 downgrade checks can order commits within a
-  # release; fall back to <VERSION>-g<commit> when v<VERSION> is not an ancestor.
-  local release count
+  # VERSION stays at the base beta on maintenance branches. Use the newest
+  # reachable point release so a b21.3 build also orders above literal b21.2.
+  local release count tag
   release="$(cat VERSION)"
-  if [[ "$(git describe --tags --exact-match HEAD 2>/dev/null)" == "v$release" ]]; then
+  while IFS= read -r tag; do
+    [[ ${tag#"v$release."} =~ ^[1-9][0-9]*$ ]] || continue
+    release=${tag#v}
+    break
+  done < <(git tag --merged HEAD --sort=-version:refname --list "v$release.[0-9]*")
+  if [[ "$(git rev-parse --verify "refs/tags/v$release^{commit}" 2>/dev/null)" == "$_commit" ]]; then
     export AURA_VERSION_TAG="$release"
   elif git merge-base --is-ancestor "v$release" HEAD 2>/dev/null &&
        count="$(git rev-list --count "v$release..HEAD" 2>/dev/null)" &&
