@@ -121,6 +121,20 @@ def check_lib64(payload):
 VULKAN_NAMES = ('aurora', 'asahi')
 
 
+def check_locale(payload):
+    # The guest root links usr/lib32/locale to usr/lib/locale (C.utf8 only).
+    # FEX falls back to the host's usr/lib/locale archive for x86_64, but the
+    # host has no usr/lib32: i686 needs its own archive, or Source games stop
+    # at a modal setlocale('en_US.UTF-8') dialog.
+    name = 'usr/lib32/locale/locale-archive'
+    if b'en_US.utf8' not in payload.file(name).read_bytes():
+        raise ValueError(f'{name}: archive lacks en_US.utf8')
+    # A layer usr/lib/locale would hide the host's archive from x86_64 programs.
+    if (payload.root / 'usr/lib/locale').exists() or (payload.root / 'usr/lib/locale').is_symlink():
+        raise ValueError('usr/lib/locale: hides the host locale archive from x86_64 guests; '
+                         'only usr/lib32/locale belongs in this layer')
+
+
 def check_icd(payload, arch, libdir, elf_class, machine):
     directory = 'usr/share/vulkan/icd.d'
     root = payload.path(directory)
@@ -209,6 +223,7 @@ def validate_payload(root):
 
     check(check_lib64)
     check(check_provider)
+    check(check_locale)
     for _, arch, libdir, elf_class, machine in ARCHITECTURES:
         check(check_icd, arch, libdir, elf_class, machine)
         for library in ('libdisplay-info.so.3', 'libEGL_mesa.so.0', 'libGLX_mesa.so.0',
@@ -250,7 +265,7 @@ def main(argv=None):
         for error in errors:
             print(f'FEX guest payload: {error}', file=sys.stderr)
         return 1
-    print('FEX guest payload: OK (Arch x86_64 usr/lib and i686 usr/lib32; provider, ICDs, ELF headers, display-info exports and Expat imports)')
+    print('FEX guest payload: OK (Arch x86_64 usr/lib and i686 usr/lib32; provider, ICDs, ELF headers, display-info exports, Expat imports and the i686 locale archive)')
     return 0
 
 

@@ -2,7 +2,7 @@
 pkgname=mesa-aurora-fex-guest
 epoch=1
 pkgver=27.0.0_devel.202612160758.64e8a270a70
-pkgrel=1
+pkgrel=2
 pkgdesc='Aurora Mesa x86_64 and i686 graphics layer for the FEX guest'
 arch=('any')
 url='https://github.com/aurora-silicon/mesa'
@@ -143,6 +143,16 @@ package() {
   # The guest root has no libdisplay-info, which libvulkan_asahi needs.
   cp -L /usr/lib/libdisplay-info.so.3 "$layer/usr/lib/"
   cp -L /usr/lib32/libdisplay-info.so.3 "$layer/usr/lib32/"
+  # The guest root links usr/lib32/locale to usr/lib/locale, which holds only
+  # C.utf8. x86_64 programs fall back to the host's usr/lib/locale archive
+  # through FEX, but the host has no usr/lib32, so i686 glibc finds no locale at
+  # all: Source games (Half-Life 2) stop at a modal "SetLocale('en_US.UTF-8')
+  # failed" dialog. Give i686 its own archive; x86_64 keeps the host's.
+  rm -rf -- "${srcdir:?}/locale" || return 1
+  install -d "$srcdir/locale/usr/lib/locale" || return 1
+  localedef --prefix "$srcdir/locale" -c -i en_US -f UTF-8 en_US.UTF-8 || return 1
+  localedef --prefix "$srcdir/locale" -c -i C -f UTF-8 C.UTF-8 || return 1
+  install -Dm644 "$srcdir/locale/usr/lib/locale/locale-archive" "$layer/usr/lib32/locale/locale-archive"
   # Steam's pressure-vessel takes the provider's library and DRI paths from here.
   install -Dm644 graphics_provider.json "$layer/graphics_provider.json"
   printf '%s\n' "$_commit" > "$layer/.aurora-mesa-commit"
