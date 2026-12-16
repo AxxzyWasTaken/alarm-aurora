@@ -38,9 +38,9 @@ def recipes(root):
     return sorted('alarm-' + path.parent.name for path in (root / 'packages').glob('*/PKGBUILD'))
 
 
-def eligible(root, run, repository):
+def eligible(root, run, repository, allow_tooling_drift=False):
     try:
-        return collect.eligible_recipes(root, run, repository)
+        return collect.eligible_recipes(root, run, repository, allow_tooling_drift=allow_tooling_drift)
     except (ValueError, KeyError):
         return set()
     except Exception as error:  # an unreachable commit (e.g. force-pushed branch)
@@ -104,7 +104,7 @@ def base_recipes(root, repository, release):
             metadata = {'conclusion': 'success', 'head_repository': {'full_name': repository},
                         'path': f'.github/workflows/{WORKFLOW}', 'event': 'workflow_dispatch', 'head_sha': head,
                         'head_branch': 'main'}
-            eligible_by_head[head] = eligible(root, metadata, repository)
+            eligible_by_head[head] = eligible(root, metadata, repository, allow_tooling_drift=True)
         if entry['name'] in eligible_by_head[head]:
             result[entry['name']] = {**entry, 'head_sha': head}
     return result
@@ -113,6 +113,29 @@ def base_recipes(root, repository, release):
 def resolve(root, repository, runs, artifacts_for, base_release=None, base=None):
     wanted = recipes(root)
     chosen = {}
+    base = base or {}
+    # Reuse already-published archives for unchanged recipes first: check-feed-versions.py
+    # rejects rebuilt archives that keep the same pkgver-pkgrel as base_release.
+    base_eligible_by_head = {}
+    for name in wanted:
+        if name not in base:
+            continue
+        head = base[name].get('head_sha')
+        if not head:
+            continue
+        if head not in base_eligible_by_head:
+            metadata = {'conclusion': 'success', 'head_repository': {'full_name': repository},
+                        'path': f'.github/workflows/{WORKFLOW}', 'event': 'workflow_dispatch',
+                        'head_sha': head, 'head_branch': 'main'}
+            base_eligible_by_head[head] = eligible(root, metadata, repository, allow_tooling_drift=True)
+        if name not in base_eligible_by_head[head]:
+            continue
+        carried = {'base': base_release, 'run': base[name].get('build_run'),
+                   'head_sha': head, 'artifact': base[name].get('artifact_id'),
+                   'packages': base[name]['packages']}
+        if 'gcp_provenance' in base[name]:
+            carried['gcp_provenance'] = base[name]['gcp_provenance']
+        chosen[name] = carried
     for run in runs:
         pending = [name for name in wanted if name not in chosen]
         if not pending:
@@ -126,15 +149,6 @@ def resolve(root, repository, runs, artifacts_for, base_release=None, base=None)
             if artifact:
                 chosen[name] = {'run': run['id'], 'head_sha': run['head_sha'], 'artifact': artifact['id'],
                                 'digest': artifact['digest'], 'bytes': artifact['size_in_bytes']}
-    base = base or {}
-    for name in wanted:
-        if name not in chosen and name in base:
-            carried = {'base': base_release, 'run': base[name].get('build_run'),
-                       'head_sha': base[name]['head_sha'], 'artifact': base[name].get('artifact_id'),
-                       'packages': base[name]['packages']}
-            if 'gcp_provenance' in base[name]:
-                carried['gcp_provenance'] = base[name]['gcp_provenance']
-            chosen[name] = carried
     missing = [name for name in wanted if name not in chosen]
     if missing:
         action = 'missing'

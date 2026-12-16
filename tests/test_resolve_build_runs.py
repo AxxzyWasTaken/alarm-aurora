@@ -98,6 +98,20 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(plan['recipes']['alarm-aura']['run'], 2)
         self.assertEqual(plan['recipes']['alarm-mesa-aurora']['base'], 'testing-1')
 
+    def test_snapshot_carries_unchanged_recipes_across_shared_tooling_change_and_rebuilds(self):
+        base = {name: {'name': name, 'build_run': 1, 'artifact_id': 10 + index, 'head_sha': self.first,
+                       'packages': [name + '.pkg.tar.xz']}
+                for index, name in enumerate(['alarm-aura', 'alarm-mesa-aurora', 'alarm-linux-aurora'])}
+        (self.root / module.collect.SHARED[0]).write_text('updated workflow routing\n')
+        (self.root / 'packages/aura/PKGBUILD').write_text('pkgrel=2\n')
+        second = self.commit()
+        plan = self.resolve([self.run_record(2, second, '2026-10-21T00:00:00Z')],
+                            self.artifacts({2: ['alarm-aura', 'alarm-mesa-aurora', 'alarm-linux-aurora']}), base)
+        self.assertEqual(plan['action'], 'publish')
+        self.assertEqual(plan['recipes']['alarm-aura']['run'], 2)
+        self.assertEqual(plan['recipes']['alarm-mesa-aurora']['base'], 'testing-1')
+        self.assertEqual(plan['recipes']['alarm-linux-aurora']['base'], 'testing-1')
+
     def test_failed_or_foreign_runs_are_ignored(self):
         bad = [{**self.run_record(1, self.first, '2026-10-20T00:00:00Z'), 'conclusion': 'failure'},
                {**self.run_record(2, self.first, '2026-10-20T00:00:00Z'), 'event': 'pull_request'},

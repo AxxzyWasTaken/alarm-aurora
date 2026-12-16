@@ -339,6 +339,16 @@ class CarriedSnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.collect()
 
+    def test_carried_recipe_survives_shared_tooling_change_when_recipe_unchanged(self):
+        (self.root / module.SHARED[0]).write_text('updated workflow routing\n')
+        subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@example.org',
+                        'commit', '-qam', 'workflow change'], check=True)
+        self.plan['head'] = subprocess.check_output(['git', '-C', str(self.root), 'rev-parse', 'HEAD'],
+                                                    text=True).strip()
+        self.collect()
+        self.assertEqual((Path(self.temp.name) / 'out/mesa-1-1-aarch64.pkg.tar.zst').read_bytes(),
+                         b'signed package bytes')
+
     def test_changed_recipe_cannot_be_carried(self):
         (self.root / 'packages/mesa/PKGBUILD').write_text('pkgver=2\n')
         subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@example.org',
