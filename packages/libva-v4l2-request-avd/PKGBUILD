@@ -1,19 +1,19 @@
 pkgname=libva-v4l2-request-avd
 pkgver=1.3.r11
-pkgrel=11
+pkgrel=12
 pkgdesc='VA-API driver for the AVD V4L2 Request decoder and AVE V4L2 M2M encoder'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/libva-v4l2_request'
 license=('GPL-3.0-or-later')
-_commit=961df5dfeb9ebd7756106eb42edd12ebd584a5a2
+_commit=5cd3823d06e758c7508498550951f3a8fe1641cf
 depends=('glibc' 'libdrm' 'libva')
 makedepends=('meson' 'ninja' 'pkgconf' 'linux-api-headers')
 backup=('etc/profile.d/aurora-vaapi.sh')
 source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/libva-v4l2_request/tar.gz/$_commit"
         60-aurora-vaapi.conf
         aurora-vaapi.sh)
-sha256sums=('dc3ac255e02cb3d618708550f787571559d558e212c4fa3855bae9f088c3195d'
+sha256sums=('0b22d145eb2d4c779664c48fa842924e78184c40620a251aefcfc91a8d87eb85'
             '57561c64436f3de1f221e369f8761a457ebeecada101771b724ee45a7fcc5e2a'
             '59934048cc470e9e775399a77d062ff5af084293bf9c21139bfcbf52fb89acfd')
 

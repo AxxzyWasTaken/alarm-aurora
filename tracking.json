@@ -47,6 +47,11 @@
       "branch": "main",
       "merge": "manual"
     },
+    "libva-v4l2-request-avd": {
+      "repository": "aurora-silicon/libva-v4l2_request",
+      "branch": "avd-fixes",
+      "merge": "manual"
+    },
     "speakerguardd-v2": {
       "repository": "aurora-silicon/speakerguardd",
       "branch": "main",
