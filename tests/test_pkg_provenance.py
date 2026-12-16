@@ -315,17 +315,34 @@ class WorkflowGcpWiringTests(unittest.TestCase):
         self.assertIn('bash scripts/ci-build-package', workflow)
         self.assertIn('cache/base', workflow)
 
-        def verify(**kwargs):
-            return pkg_provenance.gcp_build_invocations(_run_meta(), REPO, 'linux-aurora', **kwargs)
+        def verify(pkg='linux-aurora', **kwargs):
+            return pkg_provenance.gcp_build_invocations(_run_meta(), REPO, pkg, **kwargs)
 
         managed = _gcp_job('linux-aurora') | {
             'runner_group_name': 'Default', 'runner_group_id': 1, 'runner_name': 'nsc-runner-example',
             'labels': ['namespace-profile-linux-arm64-8x16'],
         }
         self.assertTrue(verify(jobs=[managed]))
-        for delta in ({'labels': ['self-hosted']}, {'runner_group_id': 2}, {'runner_group_name': 'other'},
+        for delta in ({'labels': ['self-hosted']}, {'labels': ['namespace-profile-linux-amd64-build']},
+                      {'runner_group_id': 2}, {'runner_group_name': 'other'},
                       {'runner_name': 'unrecognized'}, {'conclusion': 'failure'}, {'run_id': 0}):
             self.assertFalse(verify(jobs=[managed | delta]))
+
+        # Non-GCP arm64 packages (e.g. aurora-cec) and amd64 packages routed to
+        # Namespace in packages.yml must each require their matching profile label.
+        cec_job = managed | {'name': 'build (aurora-cec)'}
+        self.assertTrue(verify('aurora-cec', jobs=[cec_job]))
+        self.assertFalse(verify('aurora-cec', jobs=[cec_job | {'labels': ['namespace-profile-linux-amd64-build']}]))
+        self.assertFalse(verify('aurora-cec', jobs=[_gcp_job('aurora-cec')]))
+
+        for amd64_pkg in ('mesa-aurora-fex-guest', 'aurora-flatpak-gl-x86_64'):
+            amd64_job = managed | {
+                'name': f'build ({amd64_pkg})',
+                'labels': ['namespace-profile-linux-amd64-build'],
+            }
+            self.assertTrue(verify(amd64_pkg, jobs=[amd64_job]))
+            self.assertFalse(verify(amd64_pkg, jobs=[amd64_job | {'labels': ['namespace-profile-linux-arm64-8x16']}]))
+            self.assertFalse(verify(amd64_pkg, jobs=[_gcp_job(amd64_pkg)]))
 
 
 if __name__ == '__main__':

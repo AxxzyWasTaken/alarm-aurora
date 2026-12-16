@@ -12,6 +12,9 @@ WORKFLOW = '.github/workflows/packages.yml'
 WORKFLOW_ID = 388352247
 GCP_LABEL = 'aurora-gcp-arm64'
 GCP_PACKAGES = frozenset({'aura', 'linux-aurora', 'mesa-aurora'})
+NAMESPACE_ARM64_LABEL = 'namespace-profile-linux-arm64-8x16'
+NAMESPACE_AMD64_LABEL = 'namespace-profile-linux-amd64-build'
+NAMESPACE_AMD64_PACKAGES = frozenset({'mesa-aurora-fex-guest', 'aurora-flatpak-gl-x86_64'})
 
 
 def _package_name(name):
@@ -42,7 +45,7 @@ def gcp_build_invocations(metadata, repository, package, *, jobs=None, api=None,
             return {}
     elif branch != 'main':
         return {}
-    if (repository != 'aurora-silicon/alarm-aurora' or pkg not in GCP_PACKAGES
+    if (repository != 'aurora-silicon/alarm-aurora' or not pkg
             or type(run) is not int or run <= 0
             or metadata.get('workflow_id') != WORKFLOW_ID or metadata.get('path') != WORKFLOW
             or metadata.get('event') not in ('push', 'workflow_dispatch')
@@ -56,6 +59,8 @@ def gcp_build_invocations(metadata, repository, package, *, jobs=None, api=None,
         pages = fetch(f'repos/{repository}/actions/runs/{run}/{route}', paginate=True)
         jobs = (job for page in pages for job in page['jobs'])
     job_name = f'build ({pkg})'
+    expected_ns_label = (NAMESPACE_AMD64_LABEL if pkg in NAMESPACE_AMD64_PACKAGES
+                         else NAMESPACE_ARM64_LABEL)
     return {
         f'https://github.com/{repository}/actions/runs/{run}/attempts/{job["run_attempt"]}': job['id']
         for job in jobs
@@ -64,10 +69,11 @@ def gcp_build_invocations(metadata, repository, package, *, jobs=None, api=None,
         and job.get('status') == 'completed' and job.get('conclusion') == 'success'
         # Keep the existing receipt schema for carried snapshots. A new
         # profile must match GitHub's exact assignment as well as the job.
-        and ((job.get('runner_group_name') == GCP_LABEL and GCP_LABEL in (job.get('labels') or ()))
+        and ((pkg in GCP_PACKAGES and job.get('runner_group_name') == GCP_LABEL
+              and GCP_LABEL in (job.get('labels') or ()))
              or (not staging
                  and job.get('runner_group_name') == 'Default' and job.get('runner_group_id') == 1
-                 and job.get('labels') == ['namespace-profile-linux-arm64-8x16']
+                 and job.get('labels') == [expected_ns_label]
                  and (job.get('runner_name') or '').startswith('nsc-runner-')))
         and type(job.get('run_attempt')) is int and job['run_attempt'] > 0
         and type(job.get('id')) is int and job['id'] > 0
