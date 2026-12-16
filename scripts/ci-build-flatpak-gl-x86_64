@@ -4,6 +4,8 @@ set -euo pipefail
 [[ $(uname -m) == x86_64 ]]
 [[ -e /.dockerenv || -e /run/.containerenv ]]
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# Disposable CI container only: Namespace kernels lack Landlock for pacman's alpm sandbox.
+sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 pacman -Syu --noconfirm --needed base-devel git sudo python
 useradd -m builder
 printf 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman\n' > /etc/sudoers.d/aurora-builder
