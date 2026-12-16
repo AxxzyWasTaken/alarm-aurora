@@ -3,7 +3,7 @@
 #
 # The gst-plugins-good package of Arch Linux ARM's GStreamer recipe
 # (archlinuxarm/PKGBUILDs extra/gstreamer at
-# efe7311f905231e587cfc7c54cd64524bed20374, 1.28.9-3), built on its own from
+# 422a1b2be9a4e907fc78fc5fc56ed4a9d7155478, 1.28.10-2), built on its own from
 # the gst-plugins-good release with the Aurora V4L2 mem2mem ProRes decoder
 # (v4l2proresdec) and encoder (v4l2proresenc), for the ProRes engine of Apple
 # silicon Macs; fedora-aurora's gstreamer1-plugins-good carries the same patch.
@@ -16,13 +16,13 @@
 # libraries) here for one plugin. ALARM's split packages require each other
 # at the exact pkgver-pkgrel; nothing requires gst-plugins-good that way, and
 # this package requires gstreamer and gst-plugins-base-libs at >= pkgver, so
-# ALARM's rebuilds of the rest install alongside it. pkgrel 3.1 sorts above
-# ALARM's 3 and [aurora] precedes [extra] in pacman.conf, so pacman keeps this
+# ALARM's rebuilds of the rest install alongside it. pkgrel 2.1 sorts above
+# ALARM's 2 and [aurora] precedes [extra] in pacman.conf, so pacman keeps this
 # build; move it with ALARM's GStreamer (a new release or a library soname).
 
 pkgname=gst-plugins-good
-pkgver=1.28.9
-pkgrel=3.2
+pkgver=1.28.10
+pkgrel=2.1
 pkgdesc="Multimedia graph framework - good plugins"
 url="https://gstreamer.freedesktop.org/"
 arch=(aarch64)
@@ -85,7 +85,7 @@ source=(
   # Aurora: v4l2videoenc offsets DTS and sets min_pts when B-frames are active
   0003-v4l2videoenc-offset-DTS-and-set-min-pts-when-B-frames.patch
 )
-b2sums=('19c506f8e20624c90969e6fc85acc599ddc752842dc549f55bee4fd8047dc04c10b98296b72ecf4774727643729b9e49d2fd5ac66aff790e697abe93478b651d'
+b2sums=('4eb6baadcd47252fd3544553014687c9260b85e007279d46c667cdd75a424c6465a9fc41aaf2f0e7f9ab6ab2c9af89d4263f314315480ce0fc46f3efd46f5b3d'
         'a07c02bd52f9e0d1933338ff67eef447da39e86e3bfdfc4bab496b43a2ed4025177282e8773a9cc2c72a11a893427168da7fd9438ef302b7136bbf990709af25'
         'a8d6523d75256e4139c9a0dacd6bd09a93fe1374dd0e821a8005a7146ea97465740d970dc52dfa9fa21a2a1d2a0faccc0606bdaa4467e3cd415d46c9f21b41ba'
         'f8e208d6901c1166be7b31fc82138c9df8b0384e63eaf21c59e3632cc30678ec13ddf9e29fb152ffb0880cfd35def47097e6d50888de0f784bfb387d2801dc97')
