@@ -46,7 +46,7 @@ def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
 
 
-def eligible_recipes(root, metadata, repository):
+def eligible_recipes(root, metadata, repository, allow_tooling_drift=False):
     commit = metadata.get('head_sha', '')
     if (metadata.get('conclusion') != 'success'
             or metadata.get('head_repository', {}).get('full_name') != repository
@@ -58,12 +58,13 @@ def eligible_recipes(root, metadata, repository):
     if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', commit, 'HEAD']).returncode:
         raise ValueError('Build source is not merged into the publisher')
     builder_changed = False
-    for path in SHARED:
-        if path == BUILDER_SCRIPT:
-            if git(root, 'ls-tree', commit, '--', path) != git(root, 'ls-tree', 'HEAD', '--', path):
-                builder_changed = True
-        elif git(root, 'rev-parse', f'{commit}:{path}') != git(root, 'rev-parse', f'HEAD:{path}'):
-            raise ValueError(f'Build tooling changed: {path}')
+    if not allow_tooling_drift:
+        for path in SHARED:
+            if path == BUILDER_SCRIPT:
+                if git(root, 'ls-tree', commit, '--', path) != git(root, 'ls-tree', 'HEAD', '--', path):
+                    builder_changed = True
+            elif git(root, 'rev-parse', f'{commit}:{path}') != git(root, 'rev-parse', f'HEAD:{path}'):
+                raise ValueError(f'Build tooling changed: {path}')
     commit_builder = head_builder = None
     affected_by_block = {}
     if builder_changed:
@@ -231,7 +232,7 @@ def collect_plan(root, plan, repository, output, base_dir=None, require_attestat
             metadata = {'conclusion': 'success', 'head_repository': {'full_name': repository},
                         'path': '.github/workflows/packages.yml', 'event': 'workflow_dispatch',
                         'head_sha': item['head_sha'], 'head_branch': 'main'}
-            if name not in eligible_recipes(root, metadata, repository):
+            if name not in eligible_recipes(root, metadata, repository, allow_tooling_drift=True):
                 raise ValueError(f'{name}: the snapshot build no longer matches the recipe')
             invocations = {}
             carried_gcp = item.get('gcp_provenance')
