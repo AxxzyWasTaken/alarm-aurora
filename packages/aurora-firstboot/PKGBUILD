@@ -1,14 +1,14 @@
 pkgbase=aurora-firstboot
 pkgname=(aurora-firstboot aurora-power-budget aurora-gamemode aurora-secboot)
 pkgver=0.1.13
-pkgrel=16
+pkgrel=17
 pkgdesc='Aurora per-install root encryption and Linux owner setup'
 arch=('any')
 license=('MIT')
 url='https://github.com/aurora-silicon/aurora-platform'
-_commit=ba120ab4dde3b2b4e8a5b7593311eafbd1d1a67b
+_commit=95c98aad346f0e4bd5719c03530b5db0550f55a4
 source=("$pkgbase-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/$_commit")
-sha256sums=('1cc1b82e03ede343ae25de616e6a1f20137e2da29d980b71e07952cfde1acc5c')
+sha256sums=('e1b299a75be4503ac2fcd9b4fad035d64a40d2634172788a26336123ab402ede')
 package_aurora-firstboot() {
   depends=('bash' 'cryptsetup>=2.8' 'btrfs-progs' 'util-linux' 'coreutils' 'systemd' 'python' 'shadow' 'sudo' 'kbd' 'procps-ng' 'mkinitcpio')
   install=aurora-firstboot.install
