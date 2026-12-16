@@ -8,7 +8,7 @@
 # Arch Linux ARM's PipeWire recipe (archlinuxarm/PKGBUILDs extra/pipewire at
 # 6fa5f72fa1cc7cf3b37a61a2bd44d92a9e230db8, 1:1.6.11-2) for aarch64 with the
 # Aurora patches that fedora-aurora carries on 1.6.11; they apply to 1.6.11
-# unchanged. pkgrel 2.5 sorts above ALARM's 2 and [aurora] precedes [core] and
+# unchanged. pkgrel 2.6 sorts above ALARM's 2 and [aurora] precedes [core] and
 # [extra] in pacman.conf, so pacman keeps these packages even after ALARM moves
 # to a newer PipeWire. Rebase the patches when this recipe moves to a new
 # upstream release; drop each one when upstream carries it.
@@ -41,7 +41,7 @@ pkgname=(
   pulse-native-provider
 )
 pkgver=1.6.11
-pkgrel=2.5
+pkgrel=2.6
 epoch=1
 pkgdesc="Low-latency audio/video router and processor"
 url="https://pipewire.org"
@@ -154,6 +154,12 @@ source=(
   # mute. The sgv2 voicing plugin fades its output on the control; with the
   # input cut, its filters rang into a burst on every mute and unmute.
   1015-filter-graph-let-a-volume-control-carry-the-mute-sof.patch
+  # Keep an async node's buffer slot parity when it moves to another driver:
+  # on a clock.cycle parity mismatch the first cycle read the consumed slot (a
+  # quantum of silence) and the producer overwrote the unread one (a quantum
+  # lost), the weak opening of a stream that starts the speaker graph
+  # (speakerguardd#417). Sent upstream.
+  1016-impl-node-preserve-async-slot-parity-on-driver-change.patch
 )
 b2sums=('2359991befdbc6cf5a2e5ad31cde4a3f1904675fe455b9ab719754549e994ba0538b0f070b9954a4d64619067101eff9ed9e03ea3d5dd4674b3d21e9991da5b2'
         'ea19c2cd60b7b9773b48b2a044c764fbec260ec356d4a0f66a31737015dad5f1509145bf97094988fc2ea55282e98d52df4448a80e46b9e3c2fef57345b87846'
@@ -172,7 +178,8 @@ b2sums=('2359991befdbc6cf5a2e5ad31cde4a3f1904675fe455b9ab719754549e994ba0538b0f0
         '270e94a81f1442f15308047fd0e85385c282ca82434e1ec3799efe81fc2f96541151c370c9a294b04b0dd0ce178f805b8917d194071152e1fe46764fe78e071c'
         'c2e0c6b26df8eb72804ea259b9854205a54d5cc2db35428bed547ed1f3075f4a98d32a44d3b92e02360633e0df46920015e8c576cc7f05c15905222b6025b268'
         '3dcc3597782e7c3a759f0eaae1a41820b69a3ceba290706596a8f78c4ec9e556e44c56adfc6816afea407297451215ef49fc4bf4d6aa6a843bab2c29a7dbf7f3'
-        '104f9af29ee43f8e5ecba5dde481d87d21f8828c8023e8dc30bd3830e3d2de6b6aaa98188681b55f584448f59bbac9f7034448cfbb6f793a338b0bc0e1c07c76')
+        '104f9af29ee43f8e5ecba5dde481d87d21f8828c8023e8dc30bd3830e3d2de6b6aaa98188681b55f584448f59bbac9f7034448cfbb6f793a338b0bc0e1c07c76'
+        '6dc68b8c4190522e3b78fe302426b679894b7b6f5d992855388237f40f167a2b4fc8ce0ba31f3d0b92bbfaa6d310897cf15c8e149d7cc3d57f329d700a8d0ac3')
 
 prepare() {
   cd pipewire
