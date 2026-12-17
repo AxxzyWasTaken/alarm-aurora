@@ -15,22 +15,25 @@
 #  - remove --enable-lto
 #
 # Arch Linux ARM's FFmpeg recipe (archlinuxarm/PKGBUILDs extra/ffmpeg at
-# 3ff0b16515b2662247daee60bd6dcb6ea9d2ed8e, 2:9.1-2) for aarch64 with the
+# 25f8bf61677e25932d9d5ca9aa01e93d283f9db8, 2:9.1-4) for aarch64 with the
 # Aurora V4L2 mem2mem ProRes decoder and encoder (prores_v4l2m2m, for the
 # ProRes engine of Apple silicon Macs) and the V4L2 buffer and raw format
 # fixes it needs; fedora-aurora's ffmpeg carries the same patches. V4L2
 # mem2mem is enabled explicitly, so configure fails instead of building
 # without it.
-# pkgrel 2.2 sorts above ALARM's 2 and [aurora] precedes [extra] in
+# pkgrel 4.1 sorts above ALARM's 4 and [aurora] precedes [extra] in
 # pacman.conf, so pacman keeps this build even after ALARM rebuilds FFmpeg;
 # rebuild it here when ALARM moves (a new release or a library soname).
+# libx265.so is uncommented in package() so makepkg records the x265 soname
+# (provided by ALARM's extra/x265), preventing pacman -Syu from upgrading
+# x265 across a soname bump before this package is rebuilt.
 # The source is the tag ALARM builds, pinned by its checksum; makepkg does
 # not verify the tag signature (?signed), as the builders have no keyring
 # for it.
 
 pkgname=ffmpeg
 pkgver=9.1
-pkgrel=2.2
+pkgrel=4.1
 epoch=2
 pkgdesc='Complete solution to record, convert and stream audio and video'
 arch=(aarch64)
@@ -139,6 +142,7 @@ provides=(
 source=(
   git+https://git.ffmpeg.org/ffmpeg.git#tag=n${pkgver}
   0001-Add-av_stream_get_first_dts-for-Chromium.patch
+  fix_build_with_vulkan_headers_1.4.370.patch::https://git.ffmpeg.org/gitweb/ffmpeg.git/patch/8538c65284488a4d6fb16e1a2f1624269b98e7bc
   # Aurora: V4L2 mem2mem ProRes (prores_v4l2m2m) and the V4L2 fixes it needs
   0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch
   0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch
@@ -151,6 +155,7 @@ source=(
 )
 b2sums=('e1aaa1362a3c5bdc4db84bae74d5df76c30f78cfe2be44bd210f0891deb5816a25be1fe9b2a945dfa46b7776d943a544930b3831fd2bc3505d8f69673ecd5349'
         'e5f7b79f7731be9ee5a7280a9221fb531ac5a2d9820fc5870b68b0eabea667dfbe8f39f41c1e1763a4c84982896afaa54c81ff57847d203b70afafd726689e5d'
+        'cafeb201b0ab57f71459f0ba433bebe7842cef94c7dce7b160054f8e229590084cb6ccc1878bde35434ee86d4852e1e88a5bb081a1a8a8047b1bb4f4a246e4ba'
         '42de05640ab20be1d00677d0f4c0f926d3af611131eb10dc041160c32224b05dd1c42ccc7ac28ff0e29921b32a4ad5f5ed69eced54c3f83531dbc643cafedbe8'
         '53261ef3d469f6cfca2af1950efc3947c03bca6e772f882a64c4a5d67668773b204c14ccb580e1cfe04569f63c5ccaf42ce8a1645da8d7ee3db98929dbbfd6bf'
         '2aebdc37b5634068cbb6e9d3b68aef15f5e44c53a1c767558fd86b33a7f78883ec559a1589d9a78190902c18b99908f21f4f5c5f073dc4caac3de183d65b89f0'
@@ -164,6 +169,9 @@ prepare() {
 
   # https://crbug.com/1251779
   git apply -3 ../0001-Add-av_stream_get_first_dts-for-Chromium.patch
+
+  # https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/8538c65284488a4d6fb16e1a2f1624269b98e7bc
+  git apply -3 ../fix_build_with_vulkan_headers_1.4.370.patch
 
   # Aurora: V4L2 mem2mem ProRes decoder and encoder (prores_v4l2m2m)
   git apply -3 ../0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch
@@ -274,7 +282,7 @@ package() {
     libvorbis.so
     libvpx.so
     libx264.so
-#   libx265.so
+    libx265.so
     libxvidcore.so
     libzimg.so
 #   librist.so
