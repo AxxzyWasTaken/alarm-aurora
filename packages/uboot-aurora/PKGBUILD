@@ -1,12 +1,12 @@
 pkgname=uboot-aurora
 pkgver=2026.07.aurora15
-pkgrel=15
+pkgrel=16
 pkgdesc='Aurora common Apple Silicon U-Boot with Neo MTP handoff'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/u-boot'
 license=('GPL-2.0-or-later')
-_commit=1a09488a581da791e2acb853dc8934cf9394049d
+_commit=2b7cca5bb0c88cfc0a2c5a6da91d593c88521a82
 provides=("uboot-asahi=$pkgver")
 conflicts=('uboot-asahi' 'uboot-asahi-j700')
 replaces=('uboot-asahi-j700')
@@ -39,7 +39,8 @@ build() {
 }
 package() {
   # A new U-Boot reaches Stage 2 through the updater's aura-try trial.
-  depends=('aurora-stage2-trial')
+  # Linux must retain the live MTP mappings on DART v2.4 (linux#6264).
+  depends=('aurora-stage2-trial' 'linux-aurora>=7.3.0.aurora1-71')
   install -Dm644 u-boot/build-aurora/u-boot-nodtb.bin "$pkgdir/usr/lib/aurora-boot/u-boot-nodtb.bin"
   # LEGACY-ASAHI(2027-02-28): keep legacy payload paths while updaters migrate.
   install -d "$pkgdir/usr/lib/asahi-boot" "$pkgdir/usr/lib/asahi-boot-j700"
