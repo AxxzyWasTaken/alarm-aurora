@@ -4,8 +4,8 @@
 # Mac (see its aurora-flatpak-gl helper).
 pkgname=aurora-flatpak-gl-x86_64
 epoch=1
-pkgver=27.0.0_devel.202612160758.64e8a270a70
-pkgrel=2
+pkgver=27.0.0_devel.202612170351.26d1e3a6869
+pkgrel=1
 pkgdesc='Aurora Mesa x86_64 Flatpak GL extension for Freedesktop 25.08 and 26.08, for apps under FEX'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -13,8 +13,8 @@ license=('MIT')
 makedepends=('flatpak' 'flatpak-builder' 'dbus' 'python')
 # The extension is x86_64 and runs against the Freedesktop runtime, not this host.
 options=('!strip' '!debug')
-_commit=64e8a270a70550f285b059c0f15790ddab4cf34b
-_sha256=5c48a012c227a170773b7d17d955680ecaa484b9fc15c7295b43104e6b4fc217
+_commit=26d1e3a686912781304878839d69cd0c9c89d060
+_sha256=816db66296335381766f42d0202cd4269a303e50c0a21d231dd02313bc4c7aea
 source=(build-extension.sh org.freedesktop.Platform.GL.aurora.yml.in validate-tree.py LICENSE)
 sha256sums=('286a325f3653a5babacf51afd496bd935f56a887df6e2dfea31637c179f9200d'
             'f74bdc75fdd526d3567fd1d0e85e463f9329c0ec5579ef76a3212c99f8c22433'
