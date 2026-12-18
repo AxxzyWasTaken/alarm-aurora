@@ -94,6 +94,17 @@ kernel_fixture b 7.3.0-2-ARCH 1 2
 kernel_fixture c 7.3.0-3-ARCH 2 3
 inputs_fixture 1
 inputs_fixture 2
+mkdir -p "$fixtures/stub-tools"
+cat > "$fixtures/stub-tools/PKGBUILD" <<'EOF'
+pkgname=aurora-stub-tools
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Synthetic aurora-stub-tools dependency fixture for Stage 2 transaction test'
+arch=(any)
+license=(MIT)
+options=(!debug !strip)
+package() { :; }
+EOF
 chown -R builder:builder "$fixtures"
 for dir in "$fixtures"/*/; do
   (cd "$dir" && runuser -u builder -- makepkg --nodeps --noconfirm -f) >> "$proof/fixture-build.log" 2>&1
@@ -111,9 +122,10 @@ stage2=/boot/efi/m1n1/boot.bin
 contains() { python3 -c 'import sys; sys.exit(open(sys.argv[2], "rb").read() not in open(sys.argv[1], "rb").read())' "$@"; }
 starts() { python3 -c 'import sys; sys.exit(not open(sys.argv[1], "rb").read().startswith(sys.argv[2].encode()))' "$@"; }
 
-pac -U "$packages"/update-aura-*.pkg.tar.* > "$proof/install-updater.log" 2>&1
-pacman -Q update-aura | tee -a "$proof/summary.txt"
-pacman -T update-aura asahi-scripts aurora-stage2-trial aurora-stage2-ctxr-slot
+pac -U "$(fixture stub-tools)" "$packages"/update-aura-*.pkg.tar.* > "$proof/install-updater.log" 2>&1
+pacman -Q update-aura aurora-stub-tools | tee -a "$proof/summary.txt"
+pacman -T update-aura asahi-scripts aurora-stage2-trial aurora-stage2-ctxr-slot 'aurora-stub-tools>=0.1.0-1'
+cmp /etc/profile.d/aurora-upgrade-offer.sh /src/packages/update-aura/aurora-upgrade-offer.sh
 cmp /usr/bin/update-aura /src/packages/update-aura/update-aura
 cmp /usr/bin/update-m1n1 /src/packages/update-aura/update-aura
 cmp /usr/libexec/aurora/bootchain.py /src/packages/update-aura/bootchain.py

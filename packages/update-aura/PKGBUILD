@@ -22,7 +22,7 @@
 # Stage 1; the stage2-sign-hook marker tells aurora-secboot stage1 build so.
 pkgname=update-aura
 pkgver=20261023
-pkgrel=27
+pkgrel=29
 pkgdesc='Aurora Silicon Stage 2 updater and maintenance scripts'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -49,39 +49,42 @@ source=("asahi-scripts-${pkgver}.tar.gz::https://github.com/asahi-alarm/asahi-sc
         aurora-stage2-guard.timer
         90-aurora-stage2.preset
         functions.sh
-        initcpio-hook-aurora)
+        initcpio-hook-aurora
+        aurora-upgrade-offer.sh)
 install=update-aura.install
 sha256sums=(
   '64c7e8d50f7ad37d58a64d1f1bc7c8848d7507093f40172e6dbce75c72b26ce4'
   'a0382425fb2ad35261c89301d4875497e020516bd91af0ba83f0503c9bdf6c8d'
   'bd6afb8f6495691f81e45e9ce1bd5029127c4dd744a949a4a783a949e4642322'
-  'a9171a77ae12ca875a284bb737e0287d16c2f4ae78177efc03b91708f91f2fa0'
+  '4a049c781d22aa9039ff5cbc2691a99aa91b4042fa718e843023ba85786b50eb'
   '164ae02a3857b53f31235dee4eda2c4fac545c1ff9816d70e58cd9aa043ac9ec'
-  'f2cfeb3c99cf2756b61c594bf4e419827a2fc79860d1c13f339d77d84552e996'
-  'bfe91c43a65166f4eb766cd7de939f8c575d2330556e48078e78f29ddc84058a'
+  'f30e7e5ddd6aa72fac0770fa4d7d68fda45ed72901a134f60c4415395a5b1886'
+  'b6784b5efc0ccebc028ad76f197b7d7a247a421bc6d990800017c24f0901f6a9'
   'ddcc67b182a2512a4ef84a4a7d703a07b624b083cc4b8e22e111f70d7d2f8148'
-  '351b305d08d164b6d6532a294c4d30dd3db30ac27f61d1578b2d4548e93f69db'
+  '5fdc233d237bf55d08c69646ca8e0ab417786978452de15e8fa394651f2eec5e'
   '928be314b2b5a6d44ef95ff974074ed6aea3be0e2f3a7256298b0b3e1b15a46f'
   '8bff7e48405ab6ea7472946dbbcf4d037182d386e8aef86851480a75510a5aa8'
   '5a75c10decc6f75a8c3b917461052611f9c629644dc6345191c3ab0a63bcd4b2'
   '8bd2a28377b57da2a44197656d2dd8e04864333bacb5f3652d242f322f427baf'
   'ff003b78e5aa14131aa17bc9812f444f99d6829c09da627c45d874c1c90d48a0'
+  '6955db0b7c8dbd696764ad1ba77ad9a3d08bdcceaea717f116238a29feaf7b8e'
 )
 b2sums=(
   'd39055c0fea22fd52821197bdb78610ab943e5e1418d344795dab82b381b94eddd89641bdf60357411b2c14caf96eb19a4a23bd258d3a00127e70679a7ca8770'
   'a4afe6ee9c6d8905f7c0ea66c9b41f40759c90c141f1ab712ec1e4a8d0f9af743920e800de0023c2029136f50f93460bd8febf114e3ba1e7eaeb03e5b7617e9b'
   '6fdd4967483eb6311fbe46e4793acdb755d987d2c8e422e2eed4a16b4886b03cea16b4bd9babe8d7557145a2843d5c94634b8cbeb411e833eec34aeebd380116'
-  '8826f97be941a45a12baddb6150e92f183bcd6173bae836b02a1efbc949c82cfcc65871955b5e7cc53f77f6efedeaea78c1a59a1513c4c0f2f83b960fbbde18a'
+  'c298237f4523d995a5a618baccc6d6b15e3c9c20d5de36179b36ef216cab6d5a0328bcb0c5de3f3c95b1181a7935576d4d77aefa176d9fa6836d061d32445abf'
   '30a6f9669b7d85d3ba6e2074b0fe36ed42b8b4a52f5ae457ab8f44bf0f85682ac051794c3143e12614245418d781501d230bade6403c32103ba4b50a92c60939'
-  'c062100779ed67623ab6a2262f2d75ce93b5682ce566706d9e72bbb18c2f918300966cb6cb8d87ef915f3d2391c0065e97d167bdf5f13d7793dd3d35da6c9aa0'
-  '2769676138040eb9e97b8e33bedf336b5122443264665ef31ebec4c7735d858de501d1df003fb246800ff631d98ff6ec19224449db2542bdf1ade56f782898c9'
+  'ab0279c31473f7e684c70ffd22de0289756310e8c236e5b10b4815f45728a2d0b1606b743796d4328cc84871b35c4b9deba03b471c6e77233e2665fbc6b95b37'
+  '837babd3be86c94924d19daaedecbe43242064d15aa2249826cc010622b0a0b3f7cb43fc586356e1e1a5696bed5275bdf2e3c4b46d07ff1ca7ac658f7e12f276'
   '00644910eada656973c9127e742b68eea6c2588daa77558b64f661bc1d37d9ab42f1216aa980cd56cce6028c02f4a409babe9ef9339b9ff74452edc2a6acf07f'
-  '5e215383236fdb525a67ddb8be325b0568dd3272b49f45d5bb554d9ca9f0556daae38e0ad3f12d096b325e1cc288cb5848b077f6d92fb3182bf0ee2e5866a860'
+  'de757eed9cc1145f1a07b7463e5cddd54d1d16cd04ba4439141ad70bec6aa7dfb59b2761ffd5da070b608b6bc1c1dedd144d15e524a4b32845539193a5b911e5'
   '37b2783c11677fdf0a7f5e83fcfba1a474e62bf0094f1c7fd53aadc753e9edb3dc5742a0de5b51fd4caee0a66577d6446b41162b4090449ddad2dde06c0c1a8d'
   '006a2930c3975d225729c7fcd07e8ec4dd04caec9544ad5020a41fd60a5edcb9b13f22d1596ae219f3123e7cb359a7248cd04d6621d5058f46c8e44d99153dac'
   '04cdd2b88f127cdea110ec325078af95762c3ab05fd84cba40e33c10a3c070630bdc545c7fbef3c8e83d522748e3d2014853a614c1ced40e40df1e31a1c9b098'
   '93ae0ee5ad459c963c7a94229db6a3ddb78dc819095a5174781cf2122f5e5288d375ed5198601b995442fde8a98dc1ddbd2a30bfa3657b5c1ff1d6676658b3dc'
   '965016153b195c42d4ae370cb42bb11a2b48f86f2fc35008219ab1cbf7f57af301f5c95252218f18411155c9d978eab1c0d21756bac5715ebbe0aebcc3495895'
+  '4cd2bb198a0d6e766e6860abc2ce907d7eb0252a4e7adb7b3f15eed585c7053af8c4276023fa18611c584df81663f96e54590015148d287c89a1d2d7002615d6'
 )
 
 prepare() {
@@ -104,12 +107,21 @@ build() {
 
 check() {
   cd "${srcdir}"
-
+  # test_bootchain.py hardcodes synthetic parent PID 5000; shift past it in
+  # fresh container PID namespaces without modifying the vendored test file.
+  local next_pid
+  next_pid=$(/bin/sh -c 'echo $$')
+  while [[ $next_pid -ge 4990 && $next_pid -le 5005 ]]; do
+    next_pid=$(/bin/sh -c 'echo $$')
+  done
   python3 test_bootchain.py
   python3 test_bootchain_arch.py
 }
 
 package() {
+  # Runtime-only dependency so regular updates pull aurora-stub-tools
+  # (must publish alongside aurora-stub-tools>=0.1.0-1).
+  depends+=('aurora-stub-tools>=0.1.0-1')
   cd "${srcdir}/asahi-scripts-${pkgver}"
 
   make PREFIX=/usr DESTDIR=${pkgdir} install-arch
@@ -146,4 +158,5 @@ package() {
   # aurora-secboot stage1 build --enforce looks for this marker before it builds
   # a Stage 1 that refuses unsigned Stage 2s.
   install -Dm644 /dev/null "$pkgdir/usr/share/aurora/stage2-sign-hook"
+  install -Dm644 aurora-upgrade-offer.sh "$pkgdir/etc/profile.d/aurora-upgrade-offer.sh"
 }

@@ -92,6 +92,11 @@
       "repository": "aurora-silicon/u-boot",
       "branch": "aurora-wip",
       "merge": "manual"
+    },
+    "aurora-stub-tools": {
+      "repository": "aurora-silicon/apfs",
+      "branch": "main",
+      "merge": "manual"
     }
   }
 }

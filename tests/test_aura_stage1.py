@@ -16,8 +16,8 @@ class AuraStage1Tests(unittest.TestCase):
 
     def test_canonical_stage1_release_is_vendored_and_verified(self):
         release = json.loads((ROOT / 'sources.json').read_text())['aura']['extra_sources']['aura-stage1-release']
-        self.assertEqual(release['release_tag'], 'v1.0.0b21')
-        self.assertEqual(release['archive_file'], 'aura-1.0.0b21-stage1.zip')
+        self.assertEqual(release['release_tag'], 'v1.0.0b23')
+        self.assertEqual(release['archive_file'], 'aura-1.0.0b23-stage1.zip')
         text = (ROOT / 'packages/aura/PKGBUILD').read_text()
         self.assertIn(f"_stage1_release_tag={release['release_tag']}\n", text)
         self.assertIn(f'_stage1_release_zip="{release["archive_file"]}"\n', text)

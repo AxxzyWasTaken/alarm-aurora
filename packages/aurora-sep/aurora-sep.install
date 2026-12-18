@@ -1,3 +1,24 @@
+# Run before the post-transaction update-aura hook, even if the loader
+# already ran this boot. Do not start the driver on an offline install.
+mirror_identity() {
+  [ -d /run/systemd/system ] || return 0
+  local diag
+  for diag in /sys/bus/platform/devices/*.sep/diag/os_identity; do
+    [ -f "$diag" ] || continue
+    systemctl daemon-reload && systemctl start aurora-sep-identity-mirror.service
+    return $?
+  done
+  return 0
+}
+
+post_install() {
+  mirror_identity
+}
+
+post_upgrade() {
+  mirror_identity
+}
+
 # The pacman hook offers Touch ID to sudo and polkit; undo that on removal.
 pre_remove() {
   /usr/libexec/aurora/touchid-pam --remove || :
