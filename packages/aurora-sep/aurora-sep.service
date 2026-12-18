@@ -3,7 +3,7 @@ Description=Aurora SEP services
 After=local-fs.target aurora-peripherals.service
 RequiresMountsFor=/var/lib
 ConditionPathExists=/dev/disk/by-partlabel/iBootSystemContainer
-Wants=aurora-sep-ready.service aurora-touchid-setup.service
+Wants=aurora-sep-ready.service aurora-touchid-setup.service aurora-sep-identity-mirror.service
 
 [Service]
 Type=oneshot
