@@ -1,0 +1,187 @@
+diff --git a/src/btop_draw.cpp b/src/btop_draw.cpp
+index 23f0e99..7ac75b9 100644
+--- a/src/btop_draw.cpp
++++ b/src/btop_draw.cpp
+@@ -1046,7 +1046,7 @@ namespace Cpu {
+ 			out += Mv::to(b_y + b_height - 2, b_x + 1) + Theme::c("main_fg") + Fx::b + string{AppleBandwidth::row_label} + Fx::ub;
+ 			if (cpu.dram_bw_gbs) {
+ 				const auto& gbs = *cpu.dram_bw_gbs;
+-				const int percent = dram_bw_scale.percent(gbs[0] + gbs[1]);
++				const int percent = dram_bw_scale.percent(gbs[0] + gbs[1], Mem::bandwidth_rated_gbs);
+ 				const string text = AppleBandwidth::row_text(gbs, dram_bw_row, room);
+ 				if (dram_bw_row.meter) {
+ 					//? The total takes the meter's colour, like the GPU load
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index a257790..cd0319e 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -300,6 +300,8 @@ namespace Mem {
+ 	//* The kernel offers DRAM traffic samples. The CPU box shows them as a meter
+ 	//* row. The memory box shows them on its border when the CPU box is hidden.
+ 	inline bool has_bandwidth = false;
++	//* The full scale of that meter in decimal GB/s, for chips with a known rating.
++	inline std::optional<double> bandwidth_rated_gbs;
+ 
+ 	struct disk_info {
+ 		std::filesystem::path dev;
+diff --git a/src/linux/apple_bandwidth.hpp b/src/linux/apple_bandwidth.hpp
+index 90391c0..4e40925 100644
+--- a/src/linux/apple_bandwidth.hpp
++++ b/src/linux/apple_bandwidth.hpp
+@@ -126,13 +126,83 @@ inline std::string row_text(const std::array<double, 2>& gbs, Row row, int room)
+ 	return std::string(width - text.size(), ' ') + text;
+ }
+ 
+-// The hardware does not report a ceiling, so the meter's full scale is the
+-// highest rate seen so far. The floor keeps idle traffic from filling it.
++// The unified memory bandwidth Apple publishes for each chip, in decimal GB/s.
++// The kernel reports no ceiling, so this is the meter's full scale. A row
++// applies when its name is in the machine's devicetree compatible list and
++// the installed memory is within its limit. The first such row wins. Apple
++// rates some chips lower in their smallest memory configuration, and the M5
++// Pro, Max and Ultra share one chip name, so those go by board.
++struct Rating {
++	std::string_view compatible;
++	unsigned max_mem_gib; // 0 for any installed memory
++	double gbs;
++};
++
++inline constexpr Rating ratings[] = {
++	// Apple gives no figure for M1. This is LPDDR4X-4266 on a 128-bit bus,
++	// which fits the ratios Apple quotes for later chips.
++	{"apple,t8103", 0, 68},   // M1
++	{"apple,t6000", 0, 200},  // M1 Pro
++	{"apple,t6001", 0, 400},  // M1 Max
++	{"apple,t6002", 0, 800},  // M1 Ultra
++	{"apple,t8112", 0, 100},  // M2
++	{"apple,t6020", 0, 200},  // M2 Pro
++	{"apple,t6021", 0, 400},  // M2 Max
++	{"apple,t6022", 0, 800},  // M2 Ultra
++	{"apple,t8122", 0, 100},  // M3
++	{"apple,t6030", 0, 150},  // M3 Pro
++	{"apple,t6034", 0, 300},  // M3 Max, 14-core CPU
++	{"apple,t6031", 0, 400},  // M3 Max, 16-core CPU
++	{"apple,t6032", 0, 819},  // M3 Ultra
++	{"apple,t8132", 0, 120},  // M4
++	{"apple,t6040", 0, 273},  // M4 Pro
++	{"apple,t6041", 40, 410}, // M4 Max, 36 GB
++	{"apple,t6041", 0, 546},  // M4 Max
++	{"apple,t8140", 0, 60},   // A18 Pro
++	{"apple,t8142", 0, 153},  // M5
++	{"apple,j714s", 0, 307},  // M5 Pro
++	{"apple,j716s", 0, 307},
++	{"apple,j873s", 0, 307},
++	{"apple,k114s", 0, 307},
++	{"apple,k116s", 0, 307},
++	{"apple,j714c", 40, 460}, // M5 Max, 36 GB
++	{"apple,j716c", 40, 460},
++	{"apple,j775c", 40, 460},
++	{"apple,k114c", 40, 460},
++	{"apple,k116c", 40, 460},
++	{"apple,j714c", 0, 614},  // M5 Max
++	{"apple,j716c", 0, 614},
++	{"apple,j775c", 0, 614},
++	{"apple,k114c", 0, 614},
++	{"apple,k116c", 0, 614},
++	{"apple,j775d", 0, 1200}, // M5 Ultra
++	{"apple,t8152", 20, 153}, // M6, 16 GB
++	{"apple,t8152", 0, 170},  // M6
++};
++
++// compatible is the content of /proc/device-tree/compatible: names that each
++// end in a NUL.
++inline std::optional<double> rated_gbs(std::string_view compatible, uint64_t mem_bytes) {
++	for (const auto& rating : ratings) {
++		if (rating.max_mem_gib && mem_bytes > uint64_t{rating.max_mem_gib} << 30) continue;
++		for (size_t start = 0; start < compatible.size();) {
++			const size_t end = std::min(compatible.find('\0', start), compatible.size());
++			if (compatible.substr(start, end - start) == rating.compatible) return rating.gbs;
++			start = end + 1;
++		}
++	}
++	return {};
++}
++
++// The meter's full scale is the chip's rating. The sampled estimate can
++// briefly exceed it, so the meter clamps. A machine without a rating gets the
++// highest rate seen so far, and the floor keeps idle traffic from filling it.
+ class Scale {
+ 	double peak = 50;
+ 
+ public:
+-	int percent(double gbs) {
++	int percent(double gbs, std::optional<double> rated = {}) {
++		if (rated) return std::clamp<long>(std::lround(gbs * 100 / *rated), 0, 100);
+ 		peak = std::max(peak, gbs);
+ 		return std::clamp<long>(std::lround(gbs * 100 / peak), 0, 100);
+ 	}
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index 020dd06..1cb392c 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -454,9 +454,11 @@ namespace Shared {
+ 		}
+ 
+ 		//? DRAM traffic on Apple unified memory, shown in the CPU or the memory box
+-		if (readfile("/proc/device-tree/compatible", "").starts_with("apple,")) {
++		if (const string compatible = readfile("/proc/device-tree/compatible", ""); compatible.starts_with("apple,")) {
+ 			AppleBandwidth::traffic = AppleBandwidth::find_traffic("/sys/class/drm");
+ 			Mem::has_bandwidth = not AppleBandwidth::traffic.empty();
++			if (Mem::has_bandwidth)
++				Mem::bandwidth_rated_gbs = AppleBandwidth::rated_gbs(compatible, Mem::get_totalMem());
+ 		}
+ 
+ 		//? Init for namespace Cpu
+diff --git a/tests/aurora.cpp b/tests/aurora.cpp
+index 4eae5b8..08cc2cc 100644
+--- a/tests/aurora.cpp
++++ b/tests/aurora.cpp
+@@ -5,6 +5,7 @@
+ #include <cassert>
+ #include <cstdlib>
+ #include <fstream>
++#include <string_view>
+ 
+ int main() {
+ 	using namespace AuroraDrm;
+@@ -111,8 +112,39 @@ int main() {
+ 	row = AppleBandwidth::row_layout(15);
+ 	assert(!row.meter && AppleBandwidth::row_text(rates_gbs, row, 15) == "    543G");
+ 
+-	// The meter is full at the highest rate seen, and idle traffic stays low.
++	// Without a rating the meter is full at the highest rate seen, and idle
++	// traffic stays low.
+ 	AppleBandwidth::Scale scale;
+ 	assert(scale.percent(1.) == 2 && scale.percent(25.) == 50);
+ 	assert(scale.percent(500.) == 100 && scale.percent(125.) == 25 && scale.percent(0.) == 0);
++
++	// A rating fixes the full scale. Estimates above it clamp and do not
++	// change the scale used without a rating.
++	assert(scale.percent(153.5, 614.) == 25 && scale.percent(700., 614.) == 100);
++	assert(scale.percent(0., 614.) == 0 && scale.percent(250.) == 50);
++
++	// Ratings go by chip, by board where chips share a name, and by installed
++	// memory where Apple rates the smallest configuration lower. The kernel
++	// reports a little less memory than is installed.
++	using namespace std::string_view_literals;
++	const uint64_t gib = 1ull << 30;
++	const auto rated = AppleBandwidth::rated_gbs;
++	assert(rated("apple,j313\0apple,t8103\0apple,arm-platform\0"sv, 15 * gib) == 68.);
++	assert(rated("apple,j713\0apple,t8132\0apple,arm-platform\0"sv, 23 * gib) == 120.);
++	assert(rated("apple,j716c\0apple,t6050\0apple,arm-platform\0"sv, 125 * gib) == 614.);
++	assert(rated("apple,j716c\0apple,t6050\0apple,arm-platform\0"sv, 35 * gib) == 460.);
++	assert(rated("apple,j716s\0apple,t6050\0apple,arm-platform\0"sv, 47 * gib) == 307.);
++	assert(rated("apple,j714s\0apple,t6050\0apple,arm-platform\0"sv, 23 * gib) == 307.);
++	assert(rated("apple,j775d\0apple,t6050\0apple,arm-platform\0"sv, 250 * gib) == 1200.);
++	assert(rated("apple,j616c\0apple,t6041\0apple,arm-platform\0"sv, 35 * gib) == 410.);
++	assert(rated("apple,j616c\0apple,t6041\0apple,arm-platform\0"sv, 47 * gib) == 546.);
++	assert(rated("apple,j804\0apple,t8152\0apple,arm-platform\0"sv, 15 * gib) == 153.);
++	assert(rated("apple,j804\0apple,t8152\0apple,arm-platform\0"sv, 23 * gib) == 170.);
++	assert(rated("apple,j514m\0apple,t6034\0apple,arm-platform\0"sv, 94 * gib) == 300.);
++	assert(rated("apple,j516c\0apple,t6031\0apple,arm-platform\0"sv, 47 * gib) == 400.);
++	assert(rated("apple,t8103"sv, 15 * gib) == 68.);
++	// Unknown boards and chips, and names that only share a prefix, have none.
++	assert(!rated("apple,j999c\0apple,t6050\0apple,arm-platform\0"sv, 125 * gib));
++	assert(!rated("apple,j999\0apple,t81320\0apple,arm-platform\0"sv, 23 * gib));
++	assert(!rated("apple,j999\0apple,t810\0"sv, 23 * gib) && !rated(""sv, 0));
+ }
