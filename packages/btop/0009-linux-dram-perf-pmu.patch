@@ -1,0 +1,404 @@
+diff --git a/src/btop.cpp b/src/btop.cpp
+index 01e20d9..df150aa 100644
+--- a/src/btop.cpp
++++ b/src/btop.cpp
+@@ -830,6 +830,10 @@ static auto configure_tty_mode(std::optional<bool> force_tty) {
+ 
+ 	Global::start_time = time_s();
+ 
++#if defined(__linux__) && defined(__aarch64__)
++	Shared::open_privileged();
++#endif
++
+ 	//? Save real and effective userid's and drop privileges until needed if running with SUID bit set
+ 	Global::real_uid = getuid();
+ 	Global::set_uid = geteuid();
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index 555eef7..b6a75de 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -96,6 +96,12 @@ namespace Shared {
+ 	//* Initialize platform specific needed variables and check for errors
+ 	void init();
+ 
++#if defined(__linux__) && defined(__aarch64__)
++	//* Open the counters that need CAP_PERFMON, then give the capability up.
++	//* The first thing main does, before it reads any argument, variable or file.
++	void open_privileged();
++#endif
++
+ 	extern long coreCount, page_size, clk_tck;
+ 
+ #if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+diff --git a/src/linux/apple_bandwidth.hpp b/src/linux/apple_bandwidth.hpp
+index 4e40925..6a892cf 100644
+--- a/src/linux/apple_bandwidth.hpp
++++ b/src/linux/apple_bandwidth.hpp
+@@ -8,81 +8,167 @@
+ #include <cstdint>
+ #include <cstdio>
+ #include <filesystem>
+-#include <istream>
++#include <fstream>
+ #include <optional>
+ #include <string>
+ #include <string_view>
+ #include <utility>
+ 
++#include <linux/capability.h>
++#include <linux/perf_event.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
+ namespace AppleBandwidth {
+ 
+-// Discover this independently of the GPU box and its build option.
+-inline std::filesystem::path find_traffic(const std::filesystem::path& root) {
+-	namespace fs = std::filesystem;
+-	std::error_code ec;
+-	fs::directory_iterator it(root, ec), end;
+-	for (; !ec && it != end; it.increment(ec)) {
+-		const auto name = it->path().filename().string();
+-		if (!name.starts_with("card") || name.size() == 4 ||
+-		    name.find_first_not_of("0123456789", 4) != std::string::npos) continue;
+-		auto file = it->path() / "device/dram_traffic";
+-		std::error_code error;
+-		if (fs::is_regular_file(file, error)) return file;
+-	}
+-	return {};
++// The kernel's apple_mcc PMU counts the bytes read from and written to DRAM,
++// system-wide. Like every system-wide perf event, opening them needs
++// CAP_PERFMON, which the package grants to btop.
++inline constexpr std::string_view pmu_path = "/sys/bus/event_source/devices/apple_mcc";
++
++struct Pmu {
++	uint32_t type;
++	uint64_t read_config, write_config;
++	int cpu;
++};
++
++// An event description such as "event=0x1".
++inline std::optional<uint64_t> parse_event(std::string_view text) {
++	if (!text.starts_with("event=0x")) return {};
++	text.remove_prefix(8);
++	while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.remove_suffix(1);
++	uint64_t config = 0;
++	const auto [last, error] = std::from_chars(text.data(), text.data() + text.size(), config, 16);
++	if (error != std::errc{} || last != text.data() + text.size()) return {};
++	return config;
++}
++
++// The first number of a type file or of a CPU list such as "4-7".
++inline std::optional<uint32_t> parse_first(std::string_view text) {
++	uint32_t value = 0;
++	const auto [last, error] = std::from_chars(text.data(), text.data() + text.size(), value);
++	if (error != std::errc{} || last == text.data()) return {};
++	return value;
++}
++
++inline std::optional<Pmu> find_pmu(const std::filesystem::path& root) {
++	const auto text = [&root](const char* name) {
++		std::ifstream input(root / name);
++		std::string line;
++		std::getline(input, line);
++		return line;
++	};
++	const auto type = parse_first(text("type"));
++	const auto cpu = parse_first(text("cpumask"));
++	const auto read = parse_event(text("events/read_bytes"));
++	const auto write = parse_event(text("events/write_bytes"));
++	if (!type || !cpu || !read || !write) return {};
++	return Pmu{*type, *read, *write, static_cast<int>(*cpu)};
+ }
+ 
+ struct Counters {
+-	uint64_t epoch, time_ns, read_bytes, write_bytes;
++	uint64_t time_ns, read_bytes, write_bytes;
+ };
+ 
+-inline std::optional<Counters> parse(std::istream& input) {
+-	Counters sample{};
+-	std::string token;
+-	for (auto field : {&sample.epoch, &sample.time_ns, &sample.read_bytes, &sample.write_bytes}) {
+-		if (!(input >> token)) return {};
+-		const auto end = token.data() + token.size();
+-		const auto [last, error] = std::from_chars(token.data(), end, *field);
+-		if (error != std::errc{} || last != end) return {};
++// What a read of the event group returns: the number of events, the time
++// they have been counting, then one count each.
++inline std::optional<Counters> parse_group(const std::array<uint64_t, 4>& group, size_t bytes) {
++	if (bytes != sizeof group || group[0] != 2) return {};
++	return Counters{group[1], group[2], group[3]};
++}
++
++// The two counters as one group, so that a read takes them at the same time.
++class Reader {
++	int leader = -1, member = -1;
++
++	static int open_event(const Pmu& pmu, uint64_t config, int group) {
++		perf_event_attr attr{};
++		attr.size = sizeof attr;
++		attr.type = pmu.type;
++		attr.config = config;
++		attr.read_format = PERF_FORMAT_GROUP | PERF_FORMAT_TOTAL_TIME_ENABLED;
++		return syscall(SYS_perf_event_open, &attr, -1, pmu.cpu, group, PERF_FLAG_FD_CLOEXEC);
+ 	}
+-	if (input >> token || input.bad() || sample.time_ns < sample.epoch) return {};
+-	return sample;
++
++public:
++	Reader() = default;
++	Reader(const Reader&) = delete;
++	Reader& operator=(const Reader&) = delete;
++	~Reader() { close(); }
++
++	void close() {
++		if (member >= 0) ::close(member);
++		if (leader >= 0) ::close(leader);
++		leader = member = -1;
++	}
++
++	// False without the PMU or without CAP_PERFMON.
++	bool open(const std::filesystem::path& root) {
++		close();
++		const auto pmu = find_pmu(root);
++		if (!pmu) return false;
++		leader = open_event(*pmu, pmu->read_config, -1);
++		if (leader >= 0) member = open_event(*pmu, pmu->write_config, leader);
++		if (member < 0) close();
++		return leader >= 0;
++	}
++
++	std::optional<Counters> read() const {
++		std::array<uint64_t, 4> group{};
++		if (leader < 0) return {};
++		return parse_group(group, std::max<ssize_t>(0, ::read(leader, group.data(), sizeof group)));
++	}
++};
++
++// Opening the counters is all the capability is for. Give it up afterwards,
++// before any other thread starts. False if it is still held.
++inline bool drop_perfmon() {
++	__user_cap_header_struct header{_LINUX_CAPABILITY_VERSION_3, 0};
++	__user_cap_data_struct data[_LINUX_CAPABILITY_U32S_3]{};
++	const uint32_t bit = 1u << (CAP_PERFMON % 32);
++	auto& word = data[CAP_PERFMON / 32];
++	const auto held = [&] { return ((word.effective | word.permitted | word.inheritable) & bit) != 0; };
++	if (syscall(SYS_capget, &header, data)) return false;
++	if (!held()) return true;
++	word.effective &= ~bit;
++	word.permitted &= ~bit;
++	word.inheritable &= ~bit;
++	if (syscall(SYS_capset, &header, data)) return false;
++	return syscall(SYS_capget, &header, data) == 0 && !held();
+ }
+ 
+ class Monitor {
++	// Counts over less than this are too noisy to show.
++	static constexpr uint64_t min_interval_ns = 50'000'000;
++
+ 	std::optional<Counters> previous;
+ 	std::optional<std::array<double, 2>> rate;
+-	bool restart = false;
+ 	unsigned failed = 0;
+ 
+ public:
+-	// The last sample began a new sampling epoch, so it has no rate yet.
+-	// The driver's next sample, about a quarter second later, yields one.
+-	bool restarted() const { return restart; }
+-
+-	// One byte/ns is one decimal GB/s. The hardware sample timestamp
+-	// accounts for irregular refreshes and time away from the memory panel.
+-	// The driver samples on its own period. A faster refresh sees the same
+-	// sample again and keeps the last rate. So do up to two failed reads,
+-	// as around suspend.
++	// There is a first sample but no rate yet. One follows after a short wait.
++	bool starting() const { return previous && !rate && !failed; }
++
++	// One byte/ns is one decimal GB/s. The kernel's count of the time the
++	// events have run accounts for irregular refreshes and for suspend. A
++	// refresh that comes too soon after the last keeps its rate. So do up to
++	// two failed reads.
+ 	std::optional<std::array<double, 2>> update(std::optional<Counters> now) {
+-		restart = false;
+ 		if (!now) {
+ 			if (++failed > 2) rate = {};
+ 			return rate;
+ 		}
+ 		failed = 0;
+-		const auto old = std::exchange(previous, now);
+-		if (!old) return rate = {};
+-		if (old->epoch == now->epoch && old->time_ns == now->time_ns) return rate;
+-		if (old->epoch != now->epoch || now->time_ns < old->time_ns ||
+-		    now->read_bytes < old->read_bytes || now->write_bytes < old->write_bytes) {
+-			restart = true;
++		if (!previous || now->time_ns < previous->time_ns ||
++		    now->read_bytes < previous->read_bytes || now->write_bytes < previous->write_bytes) {
++			previous = now;
+ 			return rate = {};
+ 		}
+-		const double elapsed = now->time_ns - old->time_ns;
+-		return rate = std::array{(now->read_bytes - old->read_bytes) / elapsed,
+-		                         (now->write_bytes - old->write_bytes) / elapsed};
++		const uint64_t elapsed = now->time_ns - previous->time_ns;
++		if (elapsed < min_interval_ns) return rate;
++		const auto old = std::exchange(previous, now);
++		return rate = std::array{static_cast<double>(now->read_bytes - old->read_bytes) / elapsed,
++		                         static_cast<double>(now->write_bytes - old->write_bytes) / elapsed};
+ 	}
+ };
+ 
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index 56ab4a6..e9e3bd1 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -385,21 +385,17 @@ namespace Mem {
+ }
+ 
+ namespace AppleBandwidth {
+-	fs::path traffic;
++	Reader reader;
+ 
+ 	//? One monitor serves the CPU box or, when that is hidden, the memory box
+ 	auto sample() -> std::optional<std::array<double, 2>> {
+ 		static Monitor monitor;
+-		const auto read = [] {
+-			ifstream input(traffic);
+-			return monitor.update(parse(input));
+-		};
+-		auto rate = read();
+-		// Sampling restarts after suspend, with both boxes hidden or after a
+-		// refresh interval over a minute. Wait for the next sample to avoid a gap.
+-		if (monitor.restarted()) {
+-			sleep_ms(400);
+-			rate = read();
++		auto rate = monitor.update(reader.read());
++		// A rate needs two samples some time apart. Wait for the second at
++		// startup, so that the first frame already shows one.
++		if (monitor.starting()) {
++			sleep_ms(60);
++			rate = monitor.update(reader.read());
+ 		}
+ 		return rate;
+ 	}
+@@ -410,6 +406,14 @@ namespace Shared {
+ 	fs::path procPath, passwd_path;
+ 	long pageSize, clkTck, coreCount;
+ 
++	void open_privileged() {
++		Mem::has_bandwidth = AppleBandwidth::reader.open(AppleBandwidth::pmu_path);
++		if (not AppleBandwidth::drop_perfmon()) {
++			AppleBandwidth::reader.close();
++			Mem::has_bandwidth = false;
++		}
++	}
++
+ 	void init() {
+ 
+ 		//? Shared global variables init
+@@ -443,12 +447,8 @@ namespace Shared {
+ 		}
+ 
+ 		//? DRAM traffic on Apple unified memory, shown in the CPU or the memory box
+-		if (const string compatible = readfile("/proc/device-tree/compatible", ""); compatible.starts_with("apple,")) {
+-			AppleBandwidth::traffic = AppleBandwidth::find_traffic("/sys/class/drm");
+-			Mem::has_bandwidth = not AppleBandwidth::traffic.empty();
+-			if (Mem::has_bandwidth)
+-				Mem::bandwidth_rated_gbs = AppleBandwidth::rated_gbs(compatible, Mem::get_totalMem());
+-		}
++		if (Mem::has_bandwidth)
++			Mem::bandwidth_rated_gbs = AppleBandwidth::rated_gbs(readfile("/proc/device-tree/compatible", ""), Mem::get_totalMem());
+ 
+ 		//? Init for namespace Cpu
+ 		Cpu::current_cpu.core_percent.insert(Cpu::current_cpu.core_percent.begin(), Shared::coreCount, {});
+diff --git a/tests/aurora.cpp b/tests/aurora.cpp
+index 08cc2cc..210c50a 100644
+--- a/tests/aurora.cpp
++++ b/tests/aurora.cpp
+@@ -48,48 +48,51 @@ int main() {
+ 	assert(monitor.update(clients, t += 1s).percent == 100);
+ 
+ 	namespace fs = std::filesystem;
+-	auto temp = (fs::temp_directory_path() / "btop-drm-XXXXXX").string();
++	auto temp = (fs::temp_directory_path() / "btop-pmu-XXXXXX").string();
+ 	assert(mkdtemp(temp.data()));
+ 	const fs::path root(temp);
+-	for (const auto name : {"card", "card0-DP-1", "renderD128", "card12"}) {
+-		const auto device = root / name / "device";
+-		fs::create_directories(device);
+-		std::ofstream(device / "dram_traffic") << "5 10 100 0\n";
+-	}
+-	assert(AppleBandwidth::find_traffic(root) == root / "card12/device/dram_traffic");
+-	fs::remove(root / "card12/device/dram_traffic");
+-	assert(AppleBandwidth::find_traffic(root).empty());
++	assert(!AppleBandwidth::find_pmu(root));
++	fs::create_directories(root / "events");
++	std::ofstream(root / "type") << "12\n";
++	std::ofstream(root / "cpumask") << "4-7\n";
++	std::ofstream(root / "events/read_bytes") << "event=0x0\n";
++	assert(!AppleBandwidth::find_pmu(root)); // no write event
++	std::ofstream(root / "events/write_bytes") << "event=0x1\n";
++	const auto pmu = AppleBandwidth::find_pmu(root);
++	assert(pmu && pmu->type == 12 && pmu->cpu == 4 && pmu->read_config == 0 && pmu->write_config == 1);
++	AppleBandwidth::Reader reader;
++	assert(!reader.open(root / "missing") && !reader.read());
+ 	fs::remove_all(root);
+-	assert(AppleBandwidth::find_traffic(root).empty());
++	assert(AppleBandwidth::parse_event("event=0x1f\n") == 0x1fu);
++	assert(!AppleBandwidth::parse_event("event=1") && !AppleBandwidth::parse_event("event=0x"));
++	assert(!AppleBandwidth::parse_event("event=0x1,umask=2") && !AppleBandwidth::parse_event(""));
++	assert(AppleBandwidth::parse_first("0\n") == 0u && AppleBandwidth::parse_first("12") == 12u);
++	assert(!AppleBandwidth::parse_first("") && !AppleBandwidth::parse_first("x"));
+ 
++	// A group read is the event count, the time counted and one count each.
++	assert(!AppleBandwidth::parse_group({2, 10, 100, 0}, 24));
++	assert(!AppleBandwidth::parse_group({1, 10, 100, 0}, 32));
+ 	AppleBandwidth::Monitor bandwidth;
+-	auto sample = [&bandwidth](const char* values) {
+-		std::istringstream input(values);
+-		return bandwidth.update(AppleBandwidth::parse(input));
++	auto sample = [&bandwidth](uint64_t time_ns, uint64_t read, uint64_t written) {
++		return bandwidth.update(AppleBandwidth::parse_group({2, time_ns, read, written}, 32));
+ 	};
+-	assert(!sample("5 10 100 0") && !bandwidth.restarted());
+-	assert(!sample("5 10 100 0") && !bandwidth.restarted()); // no rate to keep at startup
+-	auto rates = sample("5 500000010 125000000100 6250000000");
++	const auto failed = [&bandwidth] { return bandwidth.update({}); };
++	assert(!bandwidth.starting() && !sample(10, 100, 0) && bandwidth.starting());
++	assert(!sample(10'000'010, 4000, 0) && bandwidth.starting()); // too soon for a rate
++	auto rates = sample(500'000'010, 125'000'000'100, 6'250'000'000);
++	assert(rates && (*rates)[0] == 250. && (*rates)[1] == 12.5 && !bandwidth.starting());
++	rates = sample(510'000'010, 135'000'000'100, 6'250'000'000); // too soon: keep the rate
+ 	assert(rates && (*rates)[0] == 250. && (*rates)[1] == 12.5);
+-	rates = sample("5 500000010 125000000100 6250000000"); // refresh faster than the driver
+-	assert(rates && (*rates)[0] == 250. && (*rates)[1] == 12.5 && !bandwidth.restarted());
+-	rates = sample("5 800000010 125000000100 6250000000");
+-	assert(rates && !(*rates)[0] && !(*rates)[1]);
+-	assert(!sample("5 900000010 0 0") && bandwidth.restarted()); // counter reset
+-	assert(!sample("6 900000020 40 0") && bandwidth.restarted()); // idle timeout or resume
+-	assert(!sample("6 900000020 40 0") && !bandwidth.restarted()); // next sample not ready
+-	rates = sample("6 900000030 16777256 0");
+-	assert(rates && (*rates)[0] == 1677721.6 && !(*rates)[1] && !bandwidth.restarted());
+-	rates = sample(""); // unreadable around suspend
+-	assert(rates && (*rates)[0] == 1677721.6 && !bandwidth.restarted());
+-	assert(sample("") && !sample("") && !bandwidth.restarted()); // gone after two
+-	rates = sample("6 900000040 16777256 10");
+-	assert(rates && !(*rates)[0] && (*rates)[1] == 1.); // same epoch after a failed read
+-	assert(!sample("7 900000050 0 0") && bandwidth.restarted());
+-	assert(!sample("6 900000040 -1 0"));
+-	assert(!sample("6 900000050 1 0 extra"));
+-	assert(!sample("6 900000060 18446744073709551616 0"));
+-	assert(!sample("6 900000070 1"));
++	rates = sample(1'000'000'010, 135'000'000'100, 6'250'000'000); // counted from the last rate
++	assert(rates && (*rates)[0] == 20. && !(*rates)[1]);
++	rates = failed(); // unreadable
++	assert(rates && (*rates)[0] == 20. && !bandwidth.starting());
++	assert(failed() && !failed() && !bandwidth.starting()); // gone after two
++	rates = sample(2'000'000'010, 135'000'000'100, 7'250'000'000); // same counts after failed reads
++	assert(rates && !(*rates)[0] && (*rates)[1] == 1.);
++	assert(!sample(2'100'000'010, 0, 0) && bandwidth.starting()); // counts restarted
++	rates = sample(2'200'000'010, 100'000'000, 0);
++	assert(rates && (*rates)[0] == 1. && !(*rates)[1]);
+ 
+ 	// The CPU box row: label, meter and rates always fill the room exactly.
+ 	const std::array rates_gbs{540.04, 2.56};
