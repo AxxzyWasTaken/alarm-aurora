@@ -18,8 +18,8 @@ _sha256=91c8dfec1937bdc3f0c0a4a25dfb612340afaebc5b4f8f473fcb2f5208c16cb0
 # with its modules, so modules_install signs it with this build's key and
 # 'modprobe apfs' works on a stock install. A module built against the headers
 # later would not carry that signature. Move the pin with the apfs repository.
-_apfs_commit=0980efb318d140ba7904ba72ae38c1d6a6d9f1e9
-_apfs_sha256=61b629065ab12a860abed08eeec4498f76b1bad5558d141a977c905532e43558
+_apfs_commit=ceffd9e0f3ac4c07498fd773531749d392705839
+_apfs_sha256=138bf3b1863b1ee7ff0784f17e573d1835533027404510cd8df4a3a700170017
 
 # 1 with a kernel pin whose configuration resolves CONFIG_ARM64_CTXR_EXECMEM=y
 # (aurora-silicon/linux#985), which keeps every kernel code page inside the
