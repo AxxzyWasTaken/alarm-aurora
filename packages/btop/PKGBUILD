@@ -7,7 +7,7 @@ _patches="https://raw.githubusercontent.com/omacom/omarchy-pkgs/${_omarchy}/pkgb
 
 pkgname=btop
 pkgver=1.4.8
-pkgrel=1.4
+pkgrel=1.5
 pkgdesc='A monitor of system resources, bpytop ported to C++'
 arch=('aarch64')
 url="https://github.com/aristocratos/${pkgname}"
@@ -33,6 +33,7 @@ source=(
     "${_patches}/0002-linux-agx-gpu-collector.patch"
     '0003-linux-aurora-drm-bandwidth.patch'
     '0004-linux-apple-ane.patch'
+    '0005-linux-agx-telemetry.patch'
 )
 sha256sums=(
     '67e07c21b770a6d884c5e50ba1d2cfc90732ea57459367d8732ec7ecbeb3be5f'
@@ -40,6 +41,7 @@ sha256sums=(
     'd5d9217a298a8732e0624968b9b512538e14c0c82262831dbbde3a512e72bd39'
     'b9ed59b75d6a55703bacae167257c1af5b7edf3b788cda5fc6dfa4291d775df6'
     'cf0df358f5a91adc682d64a85c382d2cb8c9d323b4bfe440a95afcb489964553'
+    '4ab92292cdfa322967d45996fd50cb6617207fa84cb485f4f64827ea6479ed0a'
 )
 
 prepare() {
