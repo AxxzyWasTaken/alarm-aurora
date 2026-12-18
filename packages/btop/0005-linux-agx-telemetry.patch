@@ -1,5 +1,25 @@
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index dd835a9..0aac1b2 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -174,6 +174,7 @@ namespace Gpu {
+ 		long long mem_used = 0;
+ 		bool gpu_utilization_valid = true; // Qualified telemetry can become stale.
+ 		bool gpu_clock_valid = true; // Otherwise the clock reads "idle" at 0% load.
++		bool gpu_clock_gated = false; // Instantaneous state can differ from interval load.
+ 		bool mem_is_shared = false;
+ 		bool mem_total_is_limit = false;
+ 		deque<long long> mem_utilization_percent = {0}; // TODO: properly handle GPUs that can't report some stats
+@@ -189,6 +190,7 @@ namespace Gpu {
+ 		std::optional<ane_info> ane;
+ 
+ 		bool is_idle() const {
++			if (gpu_clock_gated) return true;
+ 			const auto& usage = gpu_percent.at("gpu-totals");
+ 			return supported_functions.gpu_utilization and gpu_utilization_valid
+ 				and not usage.empty() and usage.back() == 0;
 diff --git a/src/linux/agx_stats.hpp b/src/linux/agx_stats.hpp
-index 8b7dc00..be10c52 100644
+index 8b7dc00..58e9edf 100644
 --- a/src/linux/agx_stats.hpp
 +++ b/src/linux/agx_stats.hpp
 @@ -21,11 +21,14 @@ tab-size = 4
@@ -153,10 +173,13 @@ index 8b7dc00..be10c52 100644
  				const long long pct = static_cast<long long>(
  					std::llround(static_cast<double>(d_busy) * 100.0 / static_cast<double>(dt_ns)));
  				return std::clamp(pct, 0LL, 100LL);
-@@ -423,9 +446,24 @@ namespace Gpu::Agx {
+@@ -423,9 +446,28 @@ namespace Gpu::Agx {
  		bool has_power = false;
  		bool has_temp = false;
  
+-		void collect_into(Gpu::gpu_info& gpu, long long& pwr_total_max, bool is_init, std::int64_t mono_ns) {
+-			const auto stats_raw = slurp_file(device_dir / "agx_stats");
+-			const auto stats = stats_raw.has_value() ? parse_agx_stats(*stats_raw) : StatsSample::unsupported();
 +		static constexpr int hold_ticks = 2;
 +		int missing_util = 0;
 +		int missing_clock = 0;
@@ -168,19 +191,21 @@ index 8b7dc00..be10c52 100644
 +				if (not raw) return StatsSample::unsupported();
 +				auto stats = parse_agx_stats(*raw);
 +				const bool stale_clock = stats.pstate_status == "stale" and stats.util_device_percent != 0;
-+				if (attempt == 4 or (stats.utilisation_status != "stale" and not stale_clock)) return stats;
++				const bool stale_util = stats.utilisation_status == "stale" and not stats.busy_ns;
++				if (attempt == 4 or (not stale_util and not stale_clock)) return stats;
 +				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 +			}
 +		}
 +
- 		void collect_into(Gpu::gpu_info& gpu, long long& pwr_total_max, bool is_init, std::int64_t mono_ns) {
--			const auto stats_raw = slurp_file(device_dir / "agx_stats");
--			const auto stats = stats_raw.has_value() ? parse_agx_stats(*stats_raw) : StatsSample::unsupported();
++		void collect_into(Gpu::gpu_info& gpu, long long& pwr_total_max, bool is_init,
++			std::optional<std::int64_t> sample_time = std::nullopt) {
 +			const auto stats = read_stats();
++			const auto mono_ns = sample_time.value_or(std::chrono::duration_cast<std::chrono::nanoseconds>(
++				std::chrono::steady_clock::now().time_since_epoch()).count());
  
  			const auto mem_raw = slurp_file(device_dir / "gpu_memory");
  			const auto mem = mem_raw.has_value() ? parse_gpu_memory(*mem_raw) : MemorySample{};
-@@ -436,7 +474,9 @@ namespace Gpu::Agx {
+@@ -436,7 +478,9 @@ namespace Gpu::Agx {
  				has_util = stats.has_utilization();
  				has_mem_used = mem.present;
  				has_mem_total = mem.present and mem.limit > 0;
@@ -191,7 +216,7 @@ index 8b7dc00..be10c52 100644
  				has_power = stats.power_mw.has_value();
  				sampled_temp = temp_sensors.has_sensors() ? temp_sensors.read_max_celsius() : std::nullopt;
  				has_temp = sampled_temp.has_value();
-@@ -469,13 +509,30 @@ namespace Gpu::Agx {
+@@ -469,13 +513,31 @@ namespace Gpu::Agx {
  				}
  			}
  
@@ -213,6 +238,7 @@ index 8b7dc00..be10c52 100644
  			}
  
  			if (has_clock) {
++				gpu.gpu_clock_gated = stats.pstate_status == "valid" and stats.achieved_frequency_hz == 0;
  				if (const auto hz = stats.frequency_hz()) {
 +					missing_clock = 0;
  					gpu.gpu_clock_speed = static_cast<unsigned int>((*hz + 500'000ULL) / 1'000'000ULL);
@@ -223,7 +249,7 @@ index 8b7dc00..be10c52 100644
  				}
  			}
  
-@@ -501,7 +558,7 @@ namespace Gpu::Agx {
+@@ -501,7 +563,7 @@ namespace Gpu::Agx {
  				}
  			}
  
@@ -233,10 +259,23 @@ index 8b7dc00..be10c52 100644
  				if (has_mem_total) {
  					gpu.mem_total = static_cast<long long>(mem.limit);
 diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
-index 7885da2..c9d983c 100644
+index 7885da2..ea66c07 100644
 --- a/src/linux/btop_collect.cpp
 +++ b/src/linux/btop_collect.cpp
-@@ -2408,7 +2408,7 @@ namespace Gpu {
+@@ -2366,12 +2366,6 @@ namespace Gpu {
+ 			Logger::info("Aurora DRM client accounting: {}", card);
+ 		}
+ 
+-		static auto monotonic_now_ns() -> std::int64_t {
+-			struct timespec ts{};
+-			clock_gettime(CLOCK_MONOTONIC, &ts);
+-			return static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000LL + static_cast<std::int64_t>(ts.tv_nsec);
+-		}
+-
+ 		bool init() {
+ 			if (initialized) return false;
+ 			devices.clear();
+@@ -2408,7 +2402,7 @@ namespace Gpu {
  				const auto mem_raw = slurp_file(dev / "gpu_memory");
  				const auto mem = mem_raw.has_value() ? parse_gpu_memory(*mem_raw) : MemorySample{};
  
@@ -245,12 +284,15 @@ index 7885da2..c9d983c 100644
  					and not stats.power_mw.has_value() and not has_readable_temp) {
  					Logger::debug("apple agx: skipping {} — no readable metrics", dev.string());
  					continue;
-@@ -2453,7 +2453,12 @@ namespace Gpu {
+@@ -2451,9 +2445,13 @@ namespace Gpu {
+ 		template <bool is_init> bool collect(gpu_info* gpus_slice) {
+ 			if (not initialized) return false;
  			if (!is_init) for (auto& drm : drm_devices) collect_drm(drm);
- 			const auto now_ns = monotonic_now_ns();
+-			const auto now_ns = monotonic_now_ns();
  			for (uint32_t i = 0; i < device_count; ++i) {
+-				devices[i].collect_into(gpus_slice[i], gpu_pwr_total_max, is_init, now_ns);
 +				const bool valid = gpus_slice[i].gpu_utilization_valid;
- 				devices[i].collect_into(gpus_slice[i], gpu_pwr_total_max, is_init, now_ns);
++				devices[i].collect_into(gpus_slice[i], gpu_pwr_total_max, is_init);
 +				if (not is_init and valid != gpus_slice[i].gpu_utilization_valid) {
 +					for (size_t j = 0; j < Gpu::redraw.size(); ++j) Gpu::redraw[j] = true;
 +					Cpu::redraw = true;
@@ -259,7 +301,7 @@ index 7885da2..c9d983c 100644
  				gpus_slice[i].mem_total_is_limit = true;
  			}
 diff --git a/tests/agx_gpu.cpp b/tests/agx_gpu.cpp
-index 3952e38..fb2f789 100644
+index 3952e38..0dd390d 100644
 --- a/tests/agx_gpu.cpp
 +++ b/tests/agx_gpu.cpp
 @@ -112,7 +112,7 @@ TEST(agx_gpu, parse_bare_unsupported_and_stale) {
@@ -328,7 +370,7 @@ index 3952e38..fb2f789 100644
  TEST(agx_gpu, resolve_friendly_gpu_names) {
  	EXPECT_EQ(Gpu::Agx::resolve_gpu_name("DRIVER=aurora\nOF_COMPATIBLE_0=apple,agx-t6000\nOF_COMPATIBLE_1=apple,agx-g13x\n"),
  		"Apple M1 Pro GPU");
-@@ -311,6 +334,49 @@ TEST(agx_gpu, hwmon_m4_pro_and_neo_tcmb_fallbacks_ignore_unrelated) {
+@@ -311,6 +334,69 @@ TEST(agx_gpu, hwmon_m4_pro_and_neo_tcmb_fallbacks_ignore_unrelated) {
  }
  
  #if defined(GPU_SUPPORT)
@@ -373,6 +415,26 @@ index 3952e38..fb2f789 100644
 +	state.collect_into(gpu, power, false, 7);
 +	EXPECT_TRUE(gpu.is_idle());
 +	EXPECT_FALSE(gpu.gpu_clock_valid);
++}
++
++TEST(agx_gpu, gated_clock_does_not_erase_interval_load) {
++	TempDir tmp;
++	Gpu::Agx::DeviceState state{};
++	state.device_dir = tmp.path / "gpu";
++	Gpu::gpu_info gpu{};
++	long long power = 0;
++	tmp.write("gpu/agx_stats", "busy_ns 0\npstate_status valid\nachieved_frequency_hz 818000000\n");
++	state.collect_into(gpu, power, true, 1'000'000'000);
++	tmp.write("gpu/agx_stats", "busy_ns 80000000\npstate_status valid\nachieved_frequency_hz 0\n");
++	state.collect_into(gpu, power, false, 2'000'000'000);
++	EXPECT_TRUE(gpu.is_idle());
++	EXPECT_FALSE(gpu.gpu_clock_valid);
++	EXPECT_TRUE(gpu.gpu_utilization_valid);
++	EXPECT_EQ(gpu.gpu_percent.at("gpu-totals").back(), 8);
++	tmp.write("gpu/agx_stats", "busy_ns 160000000\npstate_status valid\nachieved_frequency_hz 818000000\n");
++	state.collect_into(gpu, power, false, 3'000'000'000);
++	EXPECT_FALSE(gpu.is_idle());
++	EXPECT_TRUE(gpu.gpu_clock_valid);
 +}
 +
  TEST(agx_gpu, device_state_legacy_and_limit_zero_invariants) {
