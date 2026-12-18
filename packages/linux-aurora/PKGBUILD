@@ -6,13 +6,13 @@
 
 _auroraver=7.3.0
 _aurorarel=1
-pkgrel=73
+pkgrel=74
 
 # Immutable pin on aurora-silicon/linux rtb-1. Every bump is a
 # PR that moves _commit; its cold-boot qualification is recorded in
 # the PR's attached qualification evidence before channel publication.
-_commit=e5ad5200035c3c17ee2f90e7a7be6af5b41b91c0
-_sha256=c56109ebe2083cd64f09cc9bdb62098e6754cc2bbabb2b1059b0aa2a48748fd1
+_commit=c36af27505399dea4dac07a96c70e69824b3a127
+_sha256=010aa95b141ae5cf3d448b1573f64537e20c645bc0b54db01476c41ecdc41348
 
 # 1 with a kernel pin whose configuration resolves CONFIG_ARM64_CTXR_EXECMEM=y
 # (aurora-silicon/linux#985), which keeps every kernel code page inside the
