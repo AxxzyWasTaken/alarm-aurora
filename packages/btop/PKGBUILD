@@ -7,7 +7,7 @@ _patches="https://raw.githubusercontent.com/omacom/omarchy-pkgs/${_omarchy}/pkgb
 
 pkgname=btop
 pkgver=1.4.8
-pkgrel=1.3
+pkgrel=1.4
 pkgdesc='A monitor of system resources, bpytop ported to C++'
 arch=('aarch64')
 url="https://github.com/aristocratos/${pkgname}"
@@ -32,12 +32,14 @@ source=(
     "${_patches}/0001-linux-aarch64-gpu-support-intel-guard.patch"
     "${_patches}/0002-linux-agx-gpu-collector.patch"
     '0003-linux-aurora-drm-bandwidth.patch'
+    '0004-linux-apple-ane.patch'
 )
 sha256sums=(
     '67e07c21b770a6d884c5e50ba1d2cfc90732ea57459367d8732ec7ecbeb3be5f'
     '44adf03606c64c7ba3141a31a2616e64658c4f1b4efde5df087d29d588f98c42'
     'd5d9217a298a8732e0624968b9b512538e14c0c82262831dbbde3a512e72bd39'
     'b9ed59b75d6a55703bacae167257c1af5b7edf3b788cda5fc6dfa4291d775df6'
+    'cf0df358f5a91adc682d64a85c382d2cb8c9d323b4bfe440a95afcb489964553'
 )
 
 prepare() {
@@ -56,7 +58,7 @@ check() {
     cmake -B build-test -S "${_archive}" \
         -DBTOP_GPU=ON \
         -DBUILD_TESTING=ON
-    cmake --build build-test --target btop_test aurora_test
+    cmake --build build-test --target btop_test aurora_test ane_test
     ctest --test-dir build-test --output-on-failure
 }
 
