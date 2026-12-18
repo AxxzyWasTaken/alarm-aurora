@@ -1,0 +1,336 @@
+diff --git a/src/btop_draw.cpp b/src/btop_draw.cpp
+index 740755f..23f0e99 100644
+--- a/src/btop_draw.cpp
++++ b/src/btop_draw.cpp
+@@ -30,6 +30,7 @@ tab-size = 4
+ 
+ #include "btop_config.hpp"
+ #include "btop_draw.hpp"
++#include "linux/apple_bandwidth.hpp"
+ #include "btop_input.hpp"
+ #include "btop_log.hpp"
+ #include "btop_menu.hpp"
+@@ -559,6 +560,9 @@ namespace Cpu {
+ 	vector<Draw::Graph> graphs_lower;
+ 	Draw::Meter cpu_meter;
+ 	vector<Draw::Meter> gpu_meters;
++	Draw::Meter dram_bw_meter;
++	AppleBandwidth::Row dram_bw_row;
++	AppleBandwidth::Scale dram_bw_scale;
+ 	vector<Draw::Graph> core_graphs;
+ 	vector<Draw::Graph> temp_graphs;
+ 	vector<Draw::Graph> gpu_temp_graphs;
+@@ -730,6 +734,11 @@ namespace Cpu {
+ 			}
+ 			#endif
+ 
++			if (Mem::has_bandwidth) {
++				dram_bw_row = AppleBandwidth::row_layout(b_width - 2);
++				dram_bw_meter = Draw::Meter{dram_bw_row.meter, "cpu"};
++			}
++
+ 			int cpu_meter_width = b_width - (show_temps ? 23 - (b_column_size <= 1 and b_columns == 1 ? 6 : 0) : 11);
+ 			if (show_watts) {
+ 				cpu_meter_width -= 6;
+@@ -910,7 +919,9 @@ namespace Cpu {
+ 	#ifdef GPU_SUPPORT
+ 		n_gpus_to_show = show_gpu ? (gpus.size() - (gpu_always ? 0 : Gpu::shown)) : 0;
+ 	#endif
+-		max_row -= n_gpus_to_show;
++		//? The DRAM traffic row sits below the GPU rows
++		const int dram_bw_rows = Mem::has_bandwidth;
++		max_row -= n_gpus_to_show + dram_bw_rows;
+ 
+ 		auto is_cpu_enabled = [&cpu](const std::int32_t num) -> bool {
+ 			return !cpu.active_cpus.has_value() || std::ranges::find(cpu.active_cpus.value(), num) != cpu.active_cpus.value().end();
+@@ -967,7 +978,7 @@ namespace Cpu {
+ 
+ 		//? Load average
+ 		if (cy < b_height - 1 and cc <= b_columns) {
+-			cy = b_height - 2 - n_gpus_to_show;
++			cy = b_height - 2 - n_gpus_to_show - dram_bw_rows;
+ 
+ 			string load_avg_pre = "Load avg:";
+ 			string load_avg;
+@@ -1029,6 +1040,24 @@ namespace Cpu {
+ 		}
+ 	#endif
+ 
++		//? DRAM traffic
++		if (dram_bw_rows and b_height > 3) {
++			const int room = b_width - 2;
++			out += Mv::to(b_y + b_height - 2, b_x + 1) + Theme::c("main_fg") + Fx::b + string{AppleBandwidth::row_label} + Fx::ub;
++			if (cpu.dram_bw_gbs) {
++				const auto& gbs = *cpu.dram_bw_gbs;
++				const int percent = dram_bw_scale.percent(gbs[0] + gbs[1]);
++				const string text = AppleBandwidth::row_text(gbs, dram_bw_row, room);
++				if (dram_bw_row.meter) {
++					//? The total takes the meter's colour, like the GPU load
++					out += ' ' + dram_bw_meter(percent) + Theme::g("cpu").at(percent) + text.substr(0, 6)
++						+ Theme::c("main_fg") + text.substr(6);
++				}
++				else out += text;
++			}
++			else out += Theme::c("inactive_fg") + ljust(" N/A", max(0, room - (int)AppleBandwidth::row_label.size()));
++		}
++
+ 		redraw = false;
+ 		return out + Fx::reset;
+ 	}
+@@ -2359,6 +2388,10 @@ namespace Draw {
+ 				Config::getS("show_gpu_info") == "On" ? Gpu::count
+ 				: Config::getS("show_gpu_info") == "Auto" ? Gpu::count - Gpu::shown
+ 				: 0;
++			// and the DRAM traffic row below them
++			gpus_extra_height += Mem::has_bandwidth;
++		#else
++			const int dram_bw_rows = Mem::has_bandwidth;
+ 		#endif
+             const bool show_temp = (Config::getB("check_temp") and got_sensors);
+ 			width = round((double)Term::width * width_p / 100);
+@@ -2371,6 +2404,7 @@ namespace Draw {
+ 			if (height <= Term::height-gpus_extra_height) height += gpus_extra_height;
+ 		#else
+ 			height = max(8, (int)ceil((double)Term::height * (trim(boxes) == "cpu" ? 100 : height_p) / 100));
++			if (height <= Term::height - dram_bw_rows) height += dram_bw_rows;
+ 		#endif
+ 			x = 1;
+ 			y = cpu_bottom ? Term::height - height + 1 : 1;
+@@ -2378,7 +2412,7 @@ namespace Draw {
+ 		#ifdef GPU_SUPPORT
+ 			b_columns = max(2, (int)ceil((double)(Shared::coreCount + 1) / (height - gpus_extra_height - 5)));
+ 		#else
+-			b_columns = max(1, (int)ceil((double)(Shared::coreCount + 1) / (height - 5)));
++			b_columns = max(1, (int)ceil((double)(Shared::coreCount + 1) / (height - dram_bw_rows - 5)));
+ 		#endif
+ 			if (b_columns * (21 + 12 * show_temp) < width - (width / 3)) {
+ 				b_column_size = 2;
+@@ -2401,7 +2435,7 @@ namespace Draw {
+ 			//gpus_extra_height = max(0, gpus_extra_height - 1);
+ 			b_height = min(height - 2, (int)ceil((double)Shared::coreCount / b_columns) + 4 + gpus_extra_height);
+ 		#else
+-			b_height = min(height - 2, (int)ceil((double)Shared::coreCount / b_columns) + 4);
++			b_height = min(height - 2, (int)ceil((double)Shared::coreCount / b_columns) + 4 + dram_bw_rows);
+ 		#endif
+ 
+ 			b_x = x + width - b_width - 1;
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index 0aac1b2..a257790 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -261,6 +261,7 @@ namespace Cpu {
+ 		array<double, 3> load_avg;
+ 		float usage_watts = 0;
+ 		std::optional<std::vector<std::int32_t>> active_cpus;
++		std::optional<std::array<double, 2>> dram_bw_gbs; // DRAM reads and writes, decimal GB/s
+ 	};
+ 
+ 	//* Collect cpu stats and temperatures
+@@ -296,6 +297,10 @@ namespace Mem {
+ 	const array swap_names { "swap_used"s, "swap_free"s };
+ 	extern int disk_ios;
+ 
++	//* The kernel offers DRAM traffic samples. The CPU box shows them as a meter
++	//* row. The memory box shows them on its border when the CPU box is hidden.
++	inline bool has_bandwidth = false;
++
+ 	struct disk_info {
+ 		std::filesystem::path dev;
+ 		string name;
+diff --git a/src/linux/apple_bandwidth.hpp b/src/linux/apple_bandwidth.hpp
+index cc8f429..90391c0 100644
+--- a/src/linux/apple_bandwidth.hpp
++++ b/src/linux/apple_bandwidth.hpp
+@@ -1,13 +1,17 @@
+ // SPDX-License-Identifier: Apache-2.0
+ #pragma once
+ 
++#include <algorithm>
+ #include <array>
+ #include <charconv>
++#include <cmath>
+ #include <cstdint>
++#include <cstdio>
+ #include <filesystem>
+ #include <istream>
+ #include <optional>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ 
+ namespace AppleBandwidth {
+@@ -82,4 +86,56 @@ public:
+ 	}
+ };
+ 
++// The DRAM row of the CPU box: the label, a meter and the total rate, with
++// reads and writes split out when they fit. Field widths are fixed so the
++// meter stays put while the rates change.
++inline constexpr std::string_view row_label = "DRAM BW";
++
++struct Row {
++	int meter = 0;      // meter cells, 0 for none
++	bool split = false; // separate read and write rates
++};
++
++inline Row row_layout(int room) {
++	const int label = row_label.size();
++	if (room >= label + 1 + 5 + 28) return {room - label - 1 - 28, true};
++	if (room >= label + 1 + 3 + 11) return {room - label - 1 - 11, false};
++	return {};
++}
++
++// Everything after the label and the meter, as wide as the room that is left.
++inline std::string row_text(const std::array<double, 2>& gbs, Row row, int room) {
++	const auto rate = [](double value, bool left = false) {
++		char text[16];
++		std::snprintf(text, sizeof text, value < 999.95 ? (left ? "%-5.1f" : "%5.1f") : (left ? "%-5.0f" : "%5.0f"),
++		              std::min(value, 99999.));
++		return std::string(text);
++	};
++	const double total = gbs[0] + gbs[1];
++	std::string text = ' ' + rate(total) + " GB/s";
++	if (row.split) text += "  R " + rate(gbs[0], true) + " W " + rate(gbs[1], true);
++	if (row.meter) return text;
++
++	const size_t width = std::max<int>(0, room - row_label.size());
++	if (text.size() > width) {
++		char compact[16];
++		std::snprintf(compact, sizeof compact, " %.0fG", std::min(total, 99999.));
++		text = compact;
++	}
++	if (text.size() > width) return std::string(width, ' ');
++	return std::string(width - text.size(), ' ') + text;
++}
++
++// The hardware does not report a ceiling, so the meter's full scale is the
++// highest rate seen so far. The floor keeps idle traffic from filling it.
++class Scale {
++	double peak = 50;
++
++public:
++	int percent(double gbs) {
++		peak = std::max(peak, gbs);
++		return std::clamp<long>(std::lround(gbs * 100 / peak), 0, 100);
++	}
++};
++
+ } // namespace AppleBandwidth
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index 3ecb32b..020dd06 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -395,6 +395,27 @@ namespace Mem {
+ 	double old_uptime;
+ }
+ 
++namespace AppleBandwidth {
++	fs::path traffic;
++
++	//? One monitor serves the CPU box or, when that is hidden, the memory box
++	auto sample() -> std::optional<std::array<double, 2>> {
++		static Monitor monitor;
++		const auto read = [] {
++			ifstream input(traffic);
++			return monitor.update(parse(input));
++		};
++		auto rate = read();
++		// Sampling restarts after suspend, with both boxes hidden or after a
++		// refresh interval over a minute. Wait for the next sample to avoid a gap.
++		if (monitor.restarted()) {
++			sleep_ms(400);
++			rate = read();
++		}
++		return rate;
++	}
++}
++
+ namespace Shared {
+ 
+ 	fs::path procPath, passwd_path;
+@@ -432,6 +453,12 @@ namespace Shared {
+ 			Logger::warning("Could not get system clock ticks per second. Defaulting to 100, processes cpu usage might be incorrect.");
+ 		}
+ 
++		//? DRAM traffic on Apple unified memory, shown in the CPU or the memory box
++		if (readfile("/proc/device-tree/compatible", "").starts_with("apple,")) {
++			AppleBandwidth::traffic = AppleBandwidth::find_traffic("/sys/class/drm");
++			Mem::has_bandwidth = not AppleBandwidth::traffic.empty();
++		}
++
+ 		//? Init for namespace Cpu
+ 		Cpu::current_cpu.core_percent.insert(Cpu::current_cpu.core_percent.begin(), Shared::coreCount, {});
+ 		Cpu::current_cpu.temp.insert(Cpu::current_cpu.temp.begin(), Shared::coreCount + 1, {});
+@@ -1190,6 +1217,9 @@ namespace Cpu {
+ 			Logger::error("failed to get load averages");
+ 		}
+ 
++		if (Mem::has_bandwidth and Cpu::shown)
++			cpu.dram_bw_gbs = AppleBandwidth::sample();
++
+ 		ifstream cread;
+ 
+ 		try {
+@@ -2598,23 +2628,11 @@ namespace Mem {
+ 		auto totalMem = get_totalMem();
+ 		auto& mem = current_mem;
+ 
++		//? The CPU box shows the DRAM traffic when it can
+ 		static const bool apple = readfile("/proc/device-tree/compatible", "").starts_with("apple,");
+-		if (apple) {
+-			static AppleBandwidth::Monitor bandwidth;
+-			static const auto traffic = AppleBandwidth::find_traffic("/sys/class/drm");
+-			const auto sample = [] {
+-				ifstream input(traffic);
+-				return bandwidth.update(AppleBandwidth::parse(input));
+-			};
+-			mem.show_bandwidth = true;
+-			mem.bandwidth_gbs = sample();
+-			// Sampling restarts after suspend, a hidden memory box or a refresh
+-			// interval over a minute. Wait for the next sample to avoid a gap.
+-			if (bandwidth.restarted()) {
+-				sleep_ms(400);
+-				mem.bandwidth_gbs = sample();
+-			}
+-		}
++		mem.show_bandwidth = apple and not (Cpu::shown and Mem::has_bandwidth);
++		if (mem.show_bandwidth)
++			mem.bandwidth_gbs = AppleBandwidth::sample();
+ 
+ 		mem.stats.at("swap_total") = 0;
+ 
+diff --git a/tests/aurora.cpp b/tests/aurora.cpp
+index defce90..4eae5b8 100644
+--- a/tests/aurora.cpp
++++ b/tests/aurora.cpp
+@@ -89,4 +89,30 @@ int main() {
+ 	assert(!sample("6 900000050 1 0 extra"));
+ 	assert(!sample("6 900000060 18446744073709551616 0"));
+ 	assert(!sample("6 900000070 1"));
++
++	// The CPU box row: label, meter and rates always fill the room exactly.
++	const std::array rates_gbs{540.04, 2.56};
++	for (int room = 15; room <= 120; ++room) {
++		const auto row = AppleBandwidth::row_layout(room);
++		const auto text = AppleBandwidth::row_text(rates_gbs, row, room);
++		const size_t used = AppleBandwidth::row_label.size() + (row.meter ? 1 + row.meter : 0) + text.size();
++		assert(used == static_cast<size_t>(room));
++		assert(row.meter == 0 || row.meter >= 3);
++	}
++	auto row = AppleBandwidth::row_layout(63);
++	assert(row.split && row.meter == 27);
++	assert(AppleBandwidth::row_text(rates_gbs, row, 63) == " 542.6 GB/s  R 540.0 W 2.6  ");
++	row = AppleBandwidth::row_layout(27);
++	assert(!row.split && row.meter == 8);
++	assert(AppleBandwidth::row_text(rates_gbs, row, 27) == " 542.6 GB/s");
++	assert(AppleBandwidth::row_text({1234.5, 0.}, row, 27) == "  1234 GB/s");
++	row = AppleBandwidth::row_layout(18);
++	assert(!row.meter && AppleBandwidth::row_text(rates_gbs, row, 18) == " 542.6 GB/s");
++	row = AppleBandwidth::row_layout(15);
++	assert(!row.meter && AppleBandwidth::row_text(rates_gbs, row, 15) == "    543G");
++
++	// The meter is full at the highest rate seen, and idle traffic stays low.
++	AppleBandwidth::Scale scale;
++	assert(scale.percent(1.) == 2 && scale.percent(25.) == 50);
++	assert(scale.percent(500.) == 100 && scale.percent(125.) == 25 && scale.percent(0.) == 0);
+ }
