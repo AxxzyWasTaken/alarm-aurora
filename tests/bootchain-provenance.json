@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/aurora-silicon/fedora-aurora",
-  "commit": "170473e4c35405ae35c80c304a44c7b3cefa5408",
+  "commit": "fec0dd7dcf756a011a170dc4bf57d40ad09d8bea",
   "source_directory": "packages/update-aura",
   "copy_directory": "packages/update-aura",
   "upstream_files_sha256": {
-    "bootchain.py": "a9171a77ae12ca875a284bb737e0287d16c2f4ae78177efc03b91708f91f2fa0",
-    "test_bootchain.py": "f2cfeb3c99cf2756b61c594bf4e419827a2fc79860d1c13f339d77d84552e996"
+    "bootchain.py": "9354409b9f5be358281e87045041ff62ade1c664c1fb50c46a849d9065af52c3",
+    "test_bootchain.py": "c006b8f49e89d0f87087c0533b1146a028fcd0cd690864b9fc6667d1d2cd72ef"
   },
-  "adaptations": "None in these files: change them in fedora-aurora first and copy them here. bootchain_arch.py gives them Arch's paths. The copies are fedora-aurora#862's source-ordered U-Boot check (6cd4fdf) backported to the #698 vendor base with the #857 backport (1347de13), with #862's follow-ups (e42c249, and the strict unknown-live hold, the board storage driver check and the published-image table of 7d0e647/2490e2c/b5e6ad9)."
+  "adaptations": "None in these files: change them in fedora-aurora first and copy them here. bootchain_arch.py gives them Arch's paths. Vendored from fedora-aurora fec0dd7dcf75 (fedora-aurora#909), restricting absent Stage 1 next-stage measurements strictly to known non-recording trial loaders (b4-b11) alongside CTXR pin publication (#901) and unorderable running-version hold (#903)."
 }

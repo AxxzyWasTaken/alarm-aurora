@@ -438,8 +438,8 @@ def git_blob(path):
 # #372, #453, #520, #601, #625, #656, #693, #698; U-Boot source order: #857 and #862 backported to the #698
 # base, fedora-aurora 170473e4) as git blob ids: these files are shared with Fedora byte for byte.
 FEDORA_BLOBS = {
-    'bootchain.py': 'a49fdabac83c50307622d6c208e7301412ca65ee',
-    'test_bootchain.py': 'ec453dfd4e0cd809b2617c1ef1c147243ac4f2fd',
+    'bootchain.py': '5e1d1f4dfa99feb85c3b4bf4b8968033e5d823a6',
+    'test_bootchain.py': 'd3783ef41ecb4ca84ace2110d4325ae066421247',
     'aurora-stage2-commit.service': '6f9de701f9485dc4b869e8b73f4ef35aa67dbeae',
     'aurora-stage2-guard.service': '693a255c2bedb707e55fb0e7db45ae9d9d87949d',
     'aurora-stage2-guard.timer': '02dfb37c3eb71a9531276a026b25c62ac84ef1cb',
@@ -491,7 +491,9 @@ class Recipes(unittest.TestCase):
         self.assertIn('vercmp "$2" 20261023-4', install)
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgname=update-aura$')
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgver=20261023$')
-        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=27$')
+        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=28$')
+        self.assertIn("depends+=('aurora-stub-tools>=0.1.0-1')", PKGBUILD.read_text())
+        self.assertIn("aurora-upgrade-offer.sh", PKGBUILD.read_text())
         self.assertRegex(PKGBUILD.read_text(), r"(?m)^conflicts=\('asahi-scripts'\)$")
         self.assertRegex(PKGBUILD.read_text(), r"(?m)^replaces=\('asahi-scripts'\)$")
         pkg = PKGBUILD.read_text()

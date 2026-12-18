@@ -337,7 +337,7 @@ class ArchTrial(unittest.TestCase):
         self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
         with patch('builtins.print') as log:
             self.commit()
-        self.assertIn('fell back', log.call_args[0][0])
+        self.assertIn('previous Stage 2 verified on disk', log.call_args[0][0])
         self.assertIn('sudo update-aura --retry', log.call_args[0][0])
         self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
         self.assertEqual(self.candidate.read_bytes(), payload)
@@ -436,10 +436,12 @@ class ArchTrial(unittest.TestCase):
 
     def test_ctxr_trial_and_commit_touch_only_the_ctxr_slot(self):
         self.trial_setup()
+        self.put('/proc/device-tree/chosen/aura,stage1-version', b'1.0.0b23\0')
         self.put('/usr/share/aura/monitor-free', b'')
         self.put('/proc/device-tree/compatible', b'apple,j700\0apple,t8140\0')
         self.kernel(self.RELEASE, board='j700', pkgbase='linux-aurora')
         ctxr = self.put('/esp/m1n1/boot-ctxr.bin', b'GOOD-CTXR')
+        self.loaded(b'GOOD-CTXR')
         candidate = ctxr.with_name('boot-ctxr.bin.next')
         self.apply()
         self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot-ctxr.bin.next\n')
@@ -447,7 +449,18 @@ class ArchTrial(unittest.TestCase):
         payload = candidate.read_bytes()
         self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
         self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot-ctxr.bin.next\0')
+        self.put('/proc/sys/kernel/osrelease', f'{self.RELEASE}\n'.encode())
+        self.put('/proc/device-tree/chosen/aurora,boot-security/measurement@1/stage', b'stage2\0')
+        self.put('/proc/device-tree/chosen/aurora,boot-security/measurement@1/component', b'dtb\0')
+        self.put('/proc/device-tree/chosen/aurora,boot-security/measurement@1/sha256',
+                 hashlib.sha256(self.dtb('j700', 1)).digest())
         self.sane()
+        # Stale Stage 1 measurement (old GOOD-CTXR) must refuse before touching ESP.
+        with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+            self.commit()
+        self.assertEqual(ctxr.read_bytes(), b'GOOD-CTXR')
+        # Matching Stage 1 measurement commits cleanly.
+        self.loaded(payload)
         self.commit()
         self.assertEqual(ctxr.read_bytes(), payload)
         self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
