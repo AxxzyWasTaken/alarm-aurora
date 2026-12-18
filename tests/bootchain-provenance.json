@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/aurora-silicon/fedora-aurora",
-  "commit": "fec0dd7dcf756a011a170dc4bf57d40ad09d8bea",
+  "commit": "750a1d93edcb481843351ac48ca1392bde053b70",
   "source_directory": "packages/update-aura",
   "copy_directory": "packages/update-aura",
   "upstream_files_sha256": {
-    "bootchain.py": "9354409b9f5be358281e87045041ff62ade1c664c1fb50c46a849d9065af52c3",
-    "test_bootchain.py": "c006b8f49e89d0f87087c0533b1146a028fcd0cd690864b9fc6667d1d2cd72ef"
+    "bootchain.py": "4a049c781d22aa9039ff5cbc2691a99aa91b4042fa718e843023ba85786b50eb",
+    "test_bootchain.py": "f30e7e5ddd6aa72fac0770fa4d7d68fda45ed72901a134f60c4415395a5b1886"
   },
-  "adaptations": "None in these files: change them in fedora-aurora first and copy them here. bootchain_arch.py gives them Arch's paths. Vendored from fedora-aurora fec0dd7dcf75 (fedora-aurora#909), restricting absent Stage 1 next-stage measurements strictly to known non-recording trial loaders (b4-b11) alongside CTXR pin publication (#901) and unorderable running-version hold (#903)."
+  "adaptations": "None in these files: change them in fedora-aurora first and copy them here. bootchain_arch.py gives them Arch's paths. Vendored from fedora-aurora 750a1d93edcb (fedora-aurora#911), guarding Stage 2 arming and direct updates against a missing, stale, or saved-only SEP OS identity mirror on the Stage 1 ESP (verified by read-back)."
 }
