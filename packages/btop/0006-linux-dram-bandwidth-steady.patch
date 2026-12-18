@@ -1,0 +1,119 @@
+diff --git a/src/linux/apple_bandwidth.hpp b/src/linux/apple_bandwidth.hpp
+index 4329abc..cc8f429 100644
+--- a/src/linux/apple_bandwidth.hpp
++++ b/src/linux/apple_bandwidth.hpp
+@@ -8,6 +8,7 @@
+ #include <istream>
+ #include <optional>
+ #include <string>
++#include <utility>
+ 
+ namespace AppleBandwidth {
+ 
+@@ -46,19 +47,38 @@ inline std::optional<Counters> parse(std::istream& input) {
+ 
+ class Monitor {
+ 	std::optional<Counters> previous;
++	std::optional<std::array<double, 2>> rate;
++	bool restart = false;
++	unsigned failed = 0;
+ 
+ public:
++	// The last sample began a new sampling epoch, so it has no rate yet.
++	// The driver's next sample, about a quarter second later, yields one.
++	bool restarted() const { return restart; }
++
+ 	// One byte/ns is one decimal GB/s. The hardware sample timestamp
+ 	// accounts for irregular refreshes and time away from the memory panel.
++	// The driver samples on its own period. A faster refresh sees the same
++	// sample again and keeps the last rate. So do up to two failed reads,
++	// as around suspend.
+ 	std::optional<std::array<double, 2>> update(std::optional<Counters> now) {
+-		const auto old = previous;
+-		previous = now;
+-		if (!old || !now || old->epoch != now->epoch || now->time_ns <= old->time_ns ||
+-		    now->read_bytes < old->read_bytes || now->write_bytes < old->write_bytes)
+-			return {};
++		restart = false;
++		if (!now) {
++			if (++failed > 2) rate = {};
++			return rate;
++		}
++		failed = 0;
++		const auto old = std::exchange(previous, now);
++		if (!old) return rate = {};
++		if (old->epoch == now->epoch && old->time_ns == now->time_ns) return rate;
++		if (old->epoch != now->epoch || now->time_ns < old->time_ns ||
++		    now->read_bytes < old->read_bytes || now->write_bytes < old->write_bytes) {
++			restart = true;
++			return rate = {};
++		}
+ 		const double elapsed = now->time_ns - old->time_ns;
+-		return std::array{(now->read_bytes - old->read_bytes) / elapsed,
+-		                  (now->write_bytes - old->write_bytes) / elapsed};
++		return rate = std::array{(now->read_bytes - old->read_bytes) / elapsed,
++		                         (now->write_bytes - old->write_bytes) / elapsed};
+ 	}
+ };
+ 
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index ea66c07..3ecb32b 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -2602,9 +2602,18 @@ namespace Mem {
+ 		if (apple) {
+ 			static AppleBandwidth::Monitor bandwidth;
+ 			static const auto traffic = AppleBandwidth::find_traffic("/sys/class/drm");
+-			ifstream input(traffic);
++			const auto sample = [] {
++				ifstream input(traffic);
++				return bandwidth.update(AppleBandwidth::parse(input));
++			};
+ 			mem.show_bandwidth = true;
+-			mem.bandwidth_gbs = bandwidth.update(AppleBandwidth::parse(input));
++			mem.bandwidth_gbs = sample();
++			// Sampling restarts after suspend, a hidden memory box or a refresh
++			// interval over a minute. Wait for the next sample to avoid a gap.
++			if (bandwidth.restarted()) {
++				sleep_ms(400);
++				mem.bandwidth_gbs = sample();
++			}
+ 		}
+ 
+ 		mem.stats.at("swap_total") = 0;
+diff --git a/tests/aurora.cpp b/tests/aurora.cpp
+index 859cfbc..defce90 100644
+--- a/tests/aurora.cpp
++++ b/tests/aurora.cpp
+@@ -66,16 +66,25 @@ int main() {
+ 		std::istringstream input(values);
+ 		return bandwidth.update(AppleBandwidth::parse(input));
+ 	};
+-	assert(!sample("5 10 100 0"));
++	assert(!sample("5 10 100 0") && !bandwidth.restarted());
++	assert(!sample("5 10 100 0") && !bandwidth.restarted()); // no rate to keep at startup
+ 	auto rates = sample("5 500000010 125000000100 6250000000");
+ 	assert(rates && (*rates)[0] == 250. && (*rates)[1] == 12.5);
++	rates = sample("5 500000010 125000000100 6250000000"); // refresh faster than the driver
++	assert(rates && (*rates)[0] == 250. && (*rates)[1] == 12.5 && !bandwidth.restarted());
+ 	rates = sample("5 800000010 125000000100 6250000000");
+ 	assert(rates && !(*rates)[0] && !(*rates)[1]);
+-	assert(!sample("5 800000010 125000000100 6250000001")); // repeated timestamp
+-	assert(!sample("5 900000010 0 0")); // counter reset
+-	assert(!sample("6 900000020 40 0")); // idle timeout or resume
+-	assert(!sample(""));
+-	assert(!sample("6 900000030 80 0")); // re-prime after a gap
++	assert(!sample("5 900000010 0 0") && bandwidth.restarted()); // counter reset
++	assert(!sample("6 900000020 40 0") && bandwidth.restarted()); // idle timeout or resume
++	assert(!sample("6 900000020 40 0") && !bandwidth.restarted()); // next sample not ready
++	rates = sample("6 900000030 16777256 0");
++	assert(rates && (*rates)[0] == 1677721.6 && !(*rates)[1] && !bandwidth.restarted());
++	rates = sample(""); // unreadable around suspend
++	assert(rates && (*rates)[0] == 1677721.6 && !bandwidth.restarted());
++	assert(sample("") && !sample("") && !bandwidth.restarted()); // gone after two
++	rates = sample("6 900000040 16777256 10");
++	assert(rates && !(*rates)[0] && (*rates)[1] == 1.); // same epoch after a failed read
++	assert(!sample("7 900000050 0 0") && bandwidth.restarted());
+ 	assert(!sample("6 900000040 -1 0"));
+ 	assert(!sample("6 900000050 1 0 extra"));
+ 	assert(!sample("6 900000060 18446744073709551616 0"));
