@@ -148,6 +148,29 @@ This is the ALARM packaging follow-up to
 [linux#1877](https://github.com/aurora-silicon/linux/issues/1877) and the existing
 [linux#2254](https://github.com/aurora-silicon/linux/pull/2254).
 
+## OS identity for aura Stage 2: aurora-sep-identity-mirror
+
+aura Stage 2 can attach to the enclave before Linux starts, and it then
+answers the enclave's request for the OS identity itself (OS-IDENTITY.md).
+It cannot see kernel parameters. On an install that sets
+`apple_sep.os_uuid_hi`/`_lo` (on the command line or in modprobe.d), it would
+give the enclave `/chosen/apfs-preboot-uuid` instead, and the enclave would
+refuse the enrolled fingerprints.
+
+`aurora-sep-identity-mirror.service` runs after `aurora-sep.service` and
+follows the driver's `diag/os_identity`:
+
+- `explicit`: it writes the parameters' identity to `aurora/sep-os-identity`
+  on the system ESP (the partition `/chosen` names, mounted at `/boot/efi` or
+  `/boot`). Stage 2 serves that identity.
+- `chosen` or `unavailable`: it removes that file, if there is one.
+- Anything else: it does nothing. That covers no SEP, an undecided attach, and
+  parameters set to more than one value.
+
+The file holds the same value as the parameters, so the lane does not
+change. The helper never adds, removes or changes the parameters, and it never
+prints the identity.
+
 ## SELinux
 
 Arch Linux ARM does not ship SELinux, so this package carries no policy

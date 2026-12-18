@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep aura Stage 2's copy of the SEP OS identity in step with the kernel
+Documentation=file:///usr/share/doc/aurora-sep/OS-IDENTITY.md
+After=aurora-sep.service
+ConditionPathExists=|/proc/device-tree/chosen/aurora,efi-system-partition
+ConditionPathExists=|/proc/device-tree/chosen/asahi,efi-system-partition
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/aurora-sep-identity-mirror
+TimeoutStartSec=90
