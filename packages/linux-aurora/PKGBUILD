@@ -6,7 +6,7 @@
 
 _auroraver=7.3.0
 _aurorarel=1
-pkgrel=77
+pkgrel=78
 
 # Immutable pin on aurora-silicon/linux rtb-1. Every bump is a
 # PR that moves _commit; its cold-boot qualification is recorded in
@@ -75,7 +75,7 @@ sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
             "$_apfs_sha256"
             'a0a3b04e699d24a2852bd29aea876b51a92a1b4600c6ce05859979ffc66198ce'
             '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
-            '2ff083497804ecf1980a4956968a46bbb6c897ce320571c4e8b0095cdd5f7930'
+            '7c058547c7aa6beff862ae7e12e39b84bdadcc22c2b43c6746b2b1646a38f947'
             '26293576b6b9091cc8a725a85326b945f32fc87127878c8704d2f3927d58bd69'
             '85455ba75cdbb6ffbe90871154100f1d2bc271ec18071b5b98acf5bc7b1ec6b6'
             '4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865')
@@ -190,6 +190,10 @@ prepare() {
   # USB_XHCI_PCI has no prompt and follows USB_XHCI_HCD, so the core is a module too.
   grep -qx 'CONFIG_USB_XHCI_PCI=m' build/base/.config || {
     echo 'linux-aurora requires CONFIG_USB_XHCI_PCI=m: aurora-firmware loads it after the firmware handoff' >&2
+    return 1
+  }
+  grep -qx 'CONFIG_SCHED_CLASS_EXT=y' build/base/.config || {
+    echo 'linux-aurora requires CONFIG_SCHED_CLASS_EXT=y for userspace sched_ext schedulers' >&2
     return 1
   }
   # Apple N1 radios (T6050 and the J813/J873 transport): a pin whose source

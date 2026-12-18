@@ -43,6 +43,14 @@ class KernelConfigTests(unittest.TestCase):
         self.assertEqual(config.get('CONFIG_USB_XHCI_PCI_ASMEDIA'), 'y')
         self.assertIn("grep -qx 'CONFIG_USB_XHCI_PCI=m' build/base/.config", (KERNEL / 'PKGBUILD').read_text())
 
+    def test_sched_ext_is_enabled(self):
+        config = values(KERNEL / 'config')
+        self.assertEqual(config.get('CONFIG_SCHED_CLASS_EXT'), 'y')
+        self.assertEqual(config.get('CONFIG_DEBUG_INFO_BTF'), 'y')
+        self.assertEqual(config.get('CONFIG_BPF_SYSCALL'), 'y')
+        self.assertEqual(config.get('CONFIG_BPF_JIT'), 'y')
+        self.assertIn("grep -qx 'CONFIG_SCHED_CLASS_EXT=y' build/base/.config", (KERNEL / 'PKGBUILD').read_text())
+
     def test_attestation_and_secure_uki_require_builtins(self):
         recipe = KERNEL / 'PKGBUILD'
         self.assertIn('_check_attestation_config build/base/.config || return 1', recipe.read_text())
