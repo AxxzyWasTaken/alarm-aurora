@@ -24,11 +24,12 @@ SINGLE_ARCHIVE_RECIPES = (
 GIT_RECIPES = ('alsa-ucm-conf-aurora', 'aurora-bless', 'aurora-speaker-upgrade', 'uboot-aurora')
 RECIPES = {'kernel-aurora': 'linux-aurora', 'aura': 'aura', 'mesa-aurora': 'mesa-aurora',
            'fex-emu': 'fex-emu', 'aurora-steam-native': 'aurora-steam-native',
+           'aurora-stub-tools': 'aurora-stub-tools',
            **{name: name for name in SINGLE_ARCHIVE_RECIPES + GIT_RECIPES}}
 KINDS = {'kernel-aurora': 'kernel', 'mesa-aurora': 'mesa'}
 CI_WORKFLOWS = ['packages.yml']
 # The only files a tracker proposal may change.
-PATCH_PATHS = [r'sources\.json', r'packages/(linux-aurora|aura|mesa-aurora|mesa-aurora-fex-guest|aurora-flatpak-gl|aurora-flatpak-gl-x86_64|fex-emu|aurora-steam-native)/[^/]+',
+PATCH_PATHS = [r'sources\.json', r'packages/(linux-aurora|aura|mesa-aurora|mesa-aurora-fex-guest|aurora-flatpak-gl|aurora-flatpak-gl-x86_64|fex-emu|aurora-steam-native|aurora-stub-tools)/[^/]+',
                rf"packages/({'|'.join(SINGLE_ARCHIVE_RECIPES + GIT_RECIPES)})/PKGBUILD"]
 # FEX tips are reported for manual updates. Both host and Proton recipes must
 # move with the reviewed gitlinks and Proton's versioned corresponding source.

@@ -1,6 +1,6 @@
 pkgname=aurora-sep
 pkgver=1
-pkgrel=32
+pkgrel=33
 pkgdesc='SEP trusted-key and fingerprint integration for Aurora'
 arch=('any')
 groups=('aurora-platform-apple-silicon')
@@ -10,11 +10,11 @@ install=aurora-sep.install
 # Touch ID's polkit and sudo stacks are written by touchid-pam (see there), and
 # the Plasma power-button default is the owner's to edit.
 backup=('etc/xdg/powerdevilrc')
-source=('load-driver' 'aurora-sep.service' 'fprintd-aurora.conf' 'README.md' 'XART-SAFETY.md' 'OS-IDENTITY.md' 'aurora-sep-ready' 'aurora-sep-ready.service' 'fprintd-no-timeout.conf.in' 'aurora-touchid-setup' 'extract-mesa-calibration' 'aurora-sep.timer' 'aurora-sep-load.conf' 'sensor-present' 'aurora-sep-greeter-fingerprint' 'aurora-sep-greeter-fingerprint.service' 'logind-aurora-sep.conf' 'provenance.json' 'aurora-touchid-setup.service' 'touchid-setup-needed' 'touchid-pam' 'aurora-sep-touchid-pam.hook' 'powerdevilrc' 'aurora-sep' 'sleep-aurora-sep.conf' '20-aurora-suspend.conf')
+source=('load-driver' 'aurora-sep.service' 'fprintd-aurora.conf' 'README.md' 'XART-SAFETY.md' 'OS-IDENTITY.md' 'aurora-sep-ready' 'aurora-sep-ready.service' 'fprintd-no-timeout.conf.in' 'aurora-touchid-setup' 'extract-mesa-calibration' 'aurora-sep.timer' 'aurora-sep-load.conf' 'sensor-present' 'aurora-sep-greeter-fingerprint' 'aurora-sep-greeter-fingerprint.service' 'logind-aurora-sep.conf' 'provenance.json' 'aurora-touchid-setup.service' 'touchid-setup-needed' 'touchid-pam' 'aurora-sep-touchid-pam.hook' 'powerdevilrc' 'aurora-sep' 'sleep-aurora-sep.conf' '20-aurora-suspend.conf' 'aurora-sep-identity-mirror' 'aurora-sep-identity-mirror.service')
 sha256sums=('65839f2f4bc36e1f0fac997a27c4fd7f20c040be4ccba7501e36467497ea7397'
-            'ef6e9067fe20b05c64bebe8445d1ea18b2f9800721522c3e84be21a2c47bb4eb'
+            'ef3e92a233ceeb468d9f08dfcb4931de201f865849e0690190a511c55893d128'
             'e7898b3e409bde5b23453e22448b434dc4861642f575dab56148c78114f577b8'
-            '13cd5784631eae55c4a6d0bb6430f91d95fd51b764067f67fc4510afd3cdcf89'
+            'a181fa3671b513a358ce67f937b32818d4591030271d148eacb968fd5fa83f83'
             '251a18f800dfe0814ec88477e16a33de715dbcc0d4bb2565a74208dd0af0e248'
             '52020e636e62b60f0c3e6251c3b67b8a8c409bff0486bc3463f356fd3073384b'
             '6bec7ecf92a835b641540a66da0df860ab811f976c81eed9e878ba3e528fd403'
@@ -28,7 +28,7 @@ sha256sums=('65839f2f4bc36e1f0fac997a27c4fd7f20c040be4ccba7501e36467497ea7397'
             '5936eb76db666496a8700dade7ac6bcb3785b517958dcea10685690f1822c86f'
             'ffab97b20bfd5f0eb1ab641179a131843349cf16890fff0cf2d893f0b5681b37'
             '3a0dddce914ea7789211975c2aa36e40cdb6d0aa210b522b29e318b96d3c7cbe'
-            'cd256447cc32911339a4ec73f05a879ca1a099b502a4116ca2a9c6b8830a86bf'
+            '500a3824ecd35442c2f2ccb17d0ff1bf00f542947af7a2d11fb8bb2f23a2a10b'
             '71305d392a68f623d351e0addf5a821fb0900b9a0fba7169c1ed62fd6bebe9ca'
             '371a0f8d874692a74581f884d7cc3db9e9e52fedaa7f099c0930a7c3a4080408'
             'e40e79ae7d9e54918078c620d425f59ac6ff201a706869637ddb4d4bca794d4c'
@@ -36,7 +36,9 @@ sha256sums=('65839f2f4bc36e1f0fac997a27c4fd7f20c040be4ccba7501e36467497ea7397'
             'c4a546ba81e435434caae8abd10f59bd583aa089108d4dac036e0efda8182181'
             '5c54cb9b4b4b1722073f5e185ce91b3ded44fc938e4ec3d947287c6819d3a190'
             '124055c87272fbd27e904ee403720fef76922d051216f053a11f49b6bd9c41e8'
-            'ec7cb0627f22287d5cb009a7016d07ce4a110a0f3a2db5357a212f9ac3fa1794')
+            'ec7cb0627f22287d5cb009a7016d07ce4a110a0f3a2db5357a212f9ac3fa1794'
+            '570ac933a1d892b1e7b9789e5e97b084318088f93915faa7ec28f080b32a586b'
+            'b8dc944ba1256ccf223c80b9272319872fdf09c117c6a0d53e6489a80f4497db')
 
 package() {
   depends=('coreutils' 'fprintd-aurora>=1.94.5' 'keyutils' 'kmod' 'python' 'util-linux' 'grep' 'gawk' 'systemd' 'libfprint-aurora>=1.94.100-6' 'aurora-touchid-rearm' 'aurora-sep-host-state' 'aurora-xart')
@@ -48,13 +50,14 @@ package() {
   install -Dm755 load-driver "$pkgdir/usr/libexec/aurora-sep-load"
   install -Dm755 aurora-sep-ready "$pkgdir/usr/libexec/aurora-sep-ready"
   install -Dm755 aurora-sep-greeter-fingerprint "$pkgdir/usr/libexec/aurora-sep-greeter-fingerprint"
+  install -Dm755 aurora-sep-identity-mirror "$pkgdir/usr/libexec/aurora-sep-identity-mirror"
   install -Dm755 sensor-present "$pkgdir/usr/libexec/aurora-sep-sensor-present"
   install -Dm755 aurora-sep "$pkgdir/usr/bin/aurora-sep"
   install -Dm755 aurora-touchid-setup "$pkgdir/usr/bin/aurora-touchid-setup"
   for name in extract-mesa-calibration touchid-setup-needed; do
     install -Dm755 "$name" "$pkgdir/usr/libexec/aurora/$name"
   done
-  for name in aurora-sep.service aurora-sep-ready.service aurora-sep.timer aurora-sep-greeter-fingerprint.service aurora-touchid-setup.service; do
+  for name in aurora-sep.service aurora-sep-ready.service aurora-sep.timer aurora-sep-greeter-fingerprint.service aurora-touchid-setup.service aurora-sep-identity-mirror.service; do
     install -Dm644 "$name" "$pkgdir/usr/lib/systemd/system/$name"
     sed -i -e 's|/usr/local/sbin/|/usr/libexec/|g' -e 's|^ExecStart=/usr/sbin/|ExecStart=/usr/bin/|' "$pkgdir/usr/lib/systemd/system/$name"
   done
