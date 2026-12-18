@@ -1,5 +1,6 @@
 import contextlib
 from datetime import timezone
+import errno
 import functools
 import gzip
 import hashlib
@@ -91,6 +92,38 @@ class BootchainTests(unittest.TestCase):
         self.assertEqual(self.backup.read_bytes(), b'GOOD-STAGE2')
         self.assertEqual(self.target.read_bytes(), payload)
 
+    def test_direct_update_preserves_an_existing_trial_marker(self):
+        self.kernel('7.3')
+        self.env['ESP_ROOT'] = '/esp'
+        self.put('/proc/device-tree/compatible', b'apple,j413\0apple,t8112\0')
+        self.put('/proc/device-tree/chosen/asahi,m1n1-stage2-version', b'1.0.0b18\0')
+        for contents in (b'spent\ncustom/probe\n', b'armed\nm1n1/boot.bin.next\n', b'unknown'):
+            with self.subTest(contents=contents):
+                marker = self.put('/esp/aura-try', contents)
+                with self.assertRaisesRegex(bootchain.Refused, 'aura-try'):
+                    self.apply()
+                self.unchanged()
+                self.assertEqual(marker.read_bytes(), contents)
+                self.assertFalse(self.target.with_name('boot.bin.next').exists())
+
+    def test_direct_update_preserves_dangling_trial_marker(self):
+        self.kernel('7.3')
+        self.env['ESP_ROOT'] = '/esp'
+        marker = self.root / 'esp/aura-try'
+        marker.symlink_to('missing')
+        with self.assertRaisesRegex(bootchain.Refused, 'aura-try'):
+            self.apply()
+        self.unchanged()
+        self.assertEqual(os.readlink(marker), 'missing')
+
+    def test_direct_update_without_trial_marker_keeps_legacy_path(self):
+        self.kernel('7.3')
+        self.env['ESP_ROOT'] = '/esp'
+        self.apply()
+        self.assertTrue(self.target.read_bytes().startswith(b'AURA'))
+        self.assertEqual(self.backup.read_bytes(), b'GOOD-STAGE2')
+        self.assertFalse((self.root / 'esp/aura-try').exists())
+
     def test_fallback_removal_allows_new_tree(self):
         self.kernel('7.1', 1)
         new = self.kernel('7.3', 5).read_bytes()
@@ -115,6 +148,33 @@ class BootchainTests(unittest.TestCase):
         with self.assertRaisesRegex(bootchain.Refused, 'no DTB directory'):
             self.apply()
         self.unchanged()
+
+    def test_every_kernel_without_dtbs_is_named_with_its_fix(self):
+        # hardware-validation#129 F3: the refusal named one kernel and no fix.
+        self.kernel('7.3')
+        self.put('/boot/vmlinuz-7.1', b'a kernel GRUB still offers')
+        self.put('/usr/lib/modules/7.4/vmlinuz', b'a kernel without trees')
+        with self.assertRaises(bootchain.Refused) as refused:
+            self.apply()
+        self.unchanged()
+        message = str(refused.exception).splitlines()
+        self.assertEqual(message[:2], ['kernel 7.1 has no DTB directory (/boot/vmlinuz-7.1)',
+                                       'kernel 7.4 has no DTB directory (/usr/lib/modules/7.4/vmlinuz)'])
+        self.assertIn('install its device trees in /usr/lib/modules/<version>/dtb/', message[2])
+        self.assertEqual(message[3:5], [
+            "  7.1: `sudo dnf remove '/boot/vmlinuz-7.1'` if `rpm -qf '/boot/vmlinuz-7.1'` names its "
+            'package, otherwise `sudo kernel-install remove 7.1`',
+            "  7.4: `sudo dnf remove '/usr/lib/modules/7.4/vmlinuz'` if `rpm -qf '/usr/lib/modules/7.4/vmlinuz'` "
+            'names its package, otherwise `sudo kernel-install remove 7.4`, then move /usr/lib/modules/7.4 '
+            'out of /usr/lib/modules'])
+        self.assertEqual(message[5], 'Then run `sudo update-aura` again. No kernel is removed automatically')
+        self.assertEqual(len(message), 6)
+
+    def test_kernels_with_dtbs_and_rescue_copies_are_not_listed(self):
+        self.kernel('7.3')
+        self.put('/boot/vmlinuz-0-rescue-test', b'7.3')
+        update = bootchain.Update(self.root, self.env)
+        self.assertEqual(update.kernels_without_dtbs(update.kernel_images()), [])
 
     def test_invalid_dtb_refuses(self):
         self.kernel('7.3').write_bytes(b'not a DTB')
@@ -232,6 +292,108 @@ class BootchainTests(unittest.TestCase):
         self.apply()
         self.assertTrue(self.selected_blob().startswith(b'AURA' + default))
         self.assertEqual(os.readlink(self.link), 'dtb-7.3.0-aurora-fleet42')
+
+    def test_inline_scope_keeps_quoted_and_escaped_words(self):
+        guard = 'if [ -z "${boot_once}" ]; then set default=1; fi'
+        for data in ['";" fi', '";" "fi"', "';' 'fi'", r'\; fi', 'text";" "fi"',
+                     '"#"; echo "# fi"', '";" fi # end', '";" "fi" # "', '";" fi; echo x']:
+            with self.subTest(data=data):
+                text = f'set default=0\nif false; then\n echo {data}\n {guard}\nfi\n'
+                self.assertEqual(bootchain.Update.custom_default(text), '0')
+                self.assertEqual(bootchain.Update.custom_default(text + guard), '1')
+        for text in [guard + ' # answer', 'set default=1 # value',
+                     'if [ "${boot_once}" != "true" ]; then # normal\nset default=1\nfi']:
+            with self.subTest(text=text):
+                self.assertEqual(bootchain.Update.custom_default(text), '1')
+        for text in ['echo "unfinished', 'echo trailing\\']:
+            with self.subTest(text=text):
+                self.assertEqual(bootchain.Update.custom_default(f'set default=0\n{text}\n{guard}'), '0')
+
+    def test_inline_guard_comments_and_quoted_syntax(self):
+        self.kernel('7.3')
+        self.kernel('7.1')
+        update = bootchain.Update(self.root, self.env)
+        images = update.kernel_images()
+        for directory in ('grub', 'grub2'):
+            for config, expected in [
+                (b'if [ -z "${boot_once}" ]; then # ordinary boot\n'
+                 b'  set default="1"\nfi\n', '7.1'),
+                (b'set use_retained=no\nif [ "${use_retained}" = "yes" ]; then\n'
+                 b'  echo ";" "fi"\n'
+                 b'  if [ -z "${boot_once}" ]; then set default="1"; fi\nfi\n', '7.3'),
+            ]:
+                with self.subTest(directory=directory, config=config):
+                    cfg = self.put(f'/boot/{directory}/custom.cfg', b'set default=0\n' + config)
+                    selected = update.select_kernel(images, update.boot_menu(images))
+                    cfg.unlink()
+                    self.assertEqual(selected, expected)
+        self.unchanged()
+
+    def test_nested_inline_guard_cannot_override_normal_default(self):
+        self.kernel('7.3')
+        self.kernel('7.1')
+        update = bootchain.Update(self.root, self.env)
+        images = update.kernel_images()
+        for directory in ('grub', 'grub2'):
+            with self.subTest(directory=directory):
+                cfg = self.put(f'/boot/{directory}/custom.cfg',
+                               b'set default=0\nset use_retained=no\n'
+                               b'if [ "${use_retained}" = "yes" ]; then\n'
+                               b'  if [ -z "${boot_once}" ]; then set default="1"; fi\n'
+                               b'fi\n')
+                self.assertEqual(update.select_kernel(images, update.boot_menu(images)), '7.3')
+                cfg.unlink()
+        self.unchanged()
+
+    def test_inline_default_requires_top_level_scope(self):
+        guard = b'if [ -z "${boot_once}" ]; then set default=1; fi\n'
+        update = bootchain.Update(self.root, self.env)
+        for start, end in [
+            (b'if false; then', b'fi'),
+            (b'if true; then else', b'fi'),
+            (b'if [ "${boot_once}" != "true" ]; then', b'fi'),
+            (b'if false; then if false; then', b'fi; fi'),
+            (b'menuentry "Test" {', b'}'),
+            (b'function test_default {', b'}'),
+            (b'for disk in hd0; do', b'done'),
+        ]:
+            with self.subTest(start=start):
+                content = (b'set default=0\n' + start + b'\n'
+                           b'  echo "{" "else; fi; }" # fi\n' + guard + end + b'\n')
+                self.put('/boot/grub/custom.cfg', content)
+                self.assertEqual(update.grub_default()[0], '0')
+                self.put('/boot/grub/custom.cfg', content + guard)
+                self.assertEqual(update.grub_default()[0], '1')
+
+    def test_inline_normal_boot_default_selects_its_tree(self):
+        default = self.kernel('7.1', 5).read_bytes()
+        self.kernel('7.3', 1)
+        self.put('/etc/default/grub', b'GRUB_DEFAULT=0\n')
+        self.put('/boot/grub/custom.cfg',
+                 b'if [ -z "${boot_once}" ]; then set default="aurora-7.1"; fi\n')
+        self.apply()
+        self.assertTrue(self.selected_blob().startswith(b'AURA' + default))
+        self.assertEqual(os.readlink(self.link), 'dtb-7.1')
+
+    def test_inline_default_order_and_scope(self):
+        guard = b'if [ -z "${boot_once}" ]; then set default="aurora-7.1"; fi'
+        self.put('/etc/default/grub', b'GRUB_DEFAULT=0\n')
+        update = bootchain.Update(self.root, self.env)
+        for content, expected in [
+            (b'set default=older\n' + guard, 'aurora-7.1'),
+            (guard + b'\nset default=later', 'later'),
+            (guard.replace(b'-z', b'-n'), '0'),
+            (guard.replace(b'boot_once', b'other'), '0'),
+            (guard.replace(b'aurora-7.1', b'${next_entry}'), '0'),
+            (guard.replace(b'; fi', b'; echo extra; fi'), '0'),
+            (b'# ' + guard, '0'),
+            (b'if false; then\n  set default=1\nfi', '0'),
+            (b'if [ "${boot_once}" != "true" ]; then\n  set default=1\n'
+             b'else\n  set default=2\nfi', '1'),
+        ]:
+            with self.subTest(content=content):
+                self.put('/boot/grub2/custom.cfg', content + b'\n')
+                self.assertEqual(update.grub_default()[0], expected)
 
     def test_unknown_default_falls_back_to_newest(self):
         self.kernel('7.1', 1)
@@ -647,6 +809,363 @@ class TrialTests(unittest.TestCase):
         self.kernel('7.3', board='j700')
         self.ctxr = self.put('/esp/m1n1/boot-ctxr.bin', b'GOOD-CTXR')
         self.candidate = self.ctxr.with_name('boot-ctxr.bin.next')
+        self.put('/proc/device-tree/chosen/aura,stage1-version', b'1.0.0b20\0')
+        self.capability = self.put('/proc/device-tree/chosen/aurora,stage1-ctxr-pin', b'v1\0')
+        self.measure_ctxr(self.ctxr)
+
+    def measure_ctxr(self, path):
+        self.put('/proc/device-tree/chosen/aurora,measure-0',
+                 b'stage1;0;next-stage;0;0;0;' + hashlib.sha256(path.read_bytes()).hexdigest().encode() + b'\0')
+
+    def test_ctxr_preflight_requires_saved_image(self):
+        self.ctxr_setup()
+        unmounted = dict(self.env, ESP_ROOT='')
+        self.ctxr.unlink()
+        self.assertEqual(bootchain.main(['--check'], self.root, unmounted), 0)
+        for state in ('missing', 'empty', 'directory'):
+            with self.subTest(state=state):
+                if state == 'empty':
+                    self.ctxr.touch()
+                elif state == 'directory':
+                    self.ctxr.unlink()
+                    self.ctxr.mkdir()
+                for args in (['--check'], []):
+                    with contextlib.redirect_stderr(io.StringIO()) as log:
+                        self.assertEqual(bootchain.main(args, self.root, self.env), 1)
+                    self.assertIn('saved CTXR image', log.getvalue())
+                    self.assertFalse(self.marker.exists())
+                    self.assertFalse(self.candidate.exists())
+                    self.assertFalse((self.root / 'boot/dtb-7.3').exists())
+
+    def test_ctxr_preflight_without_trial_loader(self):
+        self.ctxr_setup()
+        for prop in ('aura,stage1-version', 'asahi,m1n1-stage1-version'):
+            (self.root / 'proc/device-tree/chosen' / prop).unlink()
+        self.marker.write_bytes(b'spent\nm1n1/lab.bin\n')
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(bootchain.main(['--check'], self.root, self.env), 1)
+        self.assertIn('trial loader', log.getvalue())
+        self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/lab.bin\n')
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+        self.assertFalse((self.root / 'boot/dtb-7.3').exists())
+        payload = bootchain.Update(self.root, self.env).plan()[3]
+        self.ctxr.write_bytes(payload)
+        self.assertEqual(bootchain.main(['--check'], self.root, self.env), 0)
+
+    def test_ctxr_check_skips_signing_but_apply_requires_exact_image(self):
+        self.ctxr_setup()
+        for prop in ('aura,stage1-version', 'asahi,m1n1-stage1-version'):
+            (self.root / 'proc/device-tree/chosen' / prop).unlink()
+        payload = bootchain.Update(self.root, self.env).plan()[3]
+        signed = payload + b'aura_sig' + bytes(104) + len(payload).to_bytes(8, 'little') + b'AURSIGT1'
+        self.ctxr.write_bytes(signed)
+        with patch.object(bootchain.Update, 'sign', return_value=payload) as sign:
+            self.assertEqual(bootchain.main(['--check'], self.root, self.env), 0)
+            sign.assert_not_called()
+            with self.assertRaisesRegex(bootchain.Refused, 'trial loader'):
+                self.apply()
+            sign.assert_called_once_with(payload)
+        self.assertEqual(self.ctxr.read_bytes(), signed)
+        self.assertFalse(self.marker.exists())
+
+    def test_ctxr_without_pin_support(self):
+        self.ctxr_setup()
+        self.capability.unlink()
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(bootchain.main(['--check'], self.root, self.env), 0)
+            self.apply()
+            payload = self.candidate.read_bytes()
+            self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+            self.assertEqual(bootchain.main(['--retry'], self.root, self.env), 0)
+            self.ctxr_trial_boot()
+            with patch.object(bootchain.Update, 'publish_ctxr') as publish:
+                self.commit()
+                publish.assert_not_called()
+        self.assertIn('skipping pin publication', log.getvalue())
+        self.assertEqual(self.ctxr.read_bytes(), payload)
+        self.assertEqual(self.ctxr.with_suffix('.bin.prev').read_bytes(), b'GOOD-CTXR')
+        self.assertFalse(self.marker.exists())
+
+    def test_ctxr_without_pin_restores_absent_backup_for_retry(self):
+        self.ctxr_setup()
+        self.capability.unlink()
+        self.apply()
+        self.ctxr_trial_boot()
+        payload = self.candidate.read_bytes()
+        backup = self.ctxr.with_suffix('.bin.prev')
+        for before_failure in (0, 1):
+            with self.subTest(successful_flushes=before_failure):
+                self.flush.side_effect = [None] * before_failure + [OSError('flush failed'), None]
+                with self.assertRaisesRegex(OSError, 'flush failed'):
+                    self.commit()
+                self.assertFalse(backup.exists())
+                self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+                self.assertEqual(self.candidate.read_bytes(), payload)
+                self.assertTrue(self.marker.exists())
+        self.flush.side_effect = None
+        self.commit()
+        self.assertEqual(self.ctxr.read_bytes(), payload)
+        self.assertEqual(backup.read_bytes(), b'GOOD-CTXR')
+
+    def test_unpinned_ctxr_full_esp(self):
+        steps = ('create', 'write', 'file-sync', 'install', 'backup-sync', 'missing-at-sync',
+                 'flush-1', 'publish', 'publish-sync', 'flush-2', 'marker', 'marker-sync', 'flush-3',
+                 'ledger', 'changed-live', 'changed-backup', 'changed-saved')
+        for older in (False, True):
+            for step in steps + (('rotate', 'rotate-sync', 'cleanup') if older else ()):
+                with self.subTest(older=older, step=step):
+                    case = TrialTests()
+                    try:
+                        case.setUp()
+                        case.check_full_esp(older, step)
+                    finally:
+                        case.doCleanups()
+
+    def check_full_esp(self, older, step):
+        self.ctxr_setup()
+        self.capability.unlink()
+        backup = self.ctxr.with_suffix('.bin.prev')
+        saved = backup.with_suffix('.prev.saved')
+        if older:
+            backup.write_bytes(b'OLDER')
+        self.apply()
+        self.ctxr_trial_boot()
+        payload = self.candidate.read_bytes()
+        pending = self.attempt(payload).read_bytes()
+        self.flush.reset_mock()
+        fired = False
+
+        def fail(point):
+            nonlocal fired
+            if step == point and not fired:
+                fired = True
+                raise OSError(errno.ENOSPC, point)
+
+        replace, sync, unlink = os.replace, bootchain.sync_dir, Path.unlink
+
+        def rename(src, dst):
+            if dst == backup and not fired and step.startswith('changed-'):
+                paths = {'changed-live': self.ctxr, 'changed-backup': backup, 'changed-saved': saved}
+                paths[step].write_bytes(b'UNEXPECTED')
+                fail(step)
+            if dst == self.attempt(payload):
+                fail('ledger')
+            if dst in (saved, backup, self.ctxr):
+                fail({saved: 'rotate', backup: 'install', self.ctxr: 'publish'}[dst])
+            replace(src, dst)
+
+        def sync_directory(path):
+            if not self.marker.exists():
+                fail('marker-sync')
+            elif not self.candidate.exists():
+                fail('publish-sync')
+            elif backup.exists():
+                if step == 'missing-at-sync' and not fired:
+                    unlink(backup)
+                    fail(step)
+                fail('backup-sync')
+            else:
+                fail('rotate-sync')
+            sync(path)
+
+        def remove(path, *args, **kwargs):
+            if path == self.marker:
+                fail('marker')
+            if path == saved:
+                fail('cleanup')
+            unlink(path, *args, **kwargs)
+
+        self.flush.side_effect = lambda: fail(f'flush-{self.flush.call_count}')
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(os, 'replace', rename))
+            stack.enter_context(patch.object(bootchain, 'sync_dir', sync_directory))
+            stack.enter_context(patch.object(Path, 'unlink', remove))
+            for point, obj, name in [('create', tempfile, 'mkstemp'), ('file-sync', os, 'fsync')]:
+                if point == step:
+                    stack.enter_context(patch.object(obj, name, side_effect=lambda *a, **kw: fail(step)))
+            if step == 'write':
+                fdopen = os.fdopen
+
+                def full_stream(*args, **kwargs):
+                    stream = fdopen(*args, **kwargs)
+                    stream.write = lambda data: fail('write')
+                    return stream
+
+                stack.enter_context(patch.object(os, 'fdopen', full_stream))
+            if step in ('cleanup', 'ledger'):
+                self.commit()
+            elif step == 'missing-at-sync' or step.startswith('changed-'):
+                with self.assertRaises(bootchain.UnsafeBackup):
+                    self.commit()
+            else:
+                with self.assertRaises(OSError) as error:
+                    self.commit()
+                self.assertEqual(error.exception.errno, errno.ENOSPC)
+        self.assertTrue(fired)
+        if step in ('cleanup', 'ledger'):
+            self.assertFalse(self.marker.exists())
+            self.assertEqual(self.ctxr.read_bytes(), payload)
+            self.assertEqual(backup.read_bytes(), b'GOOD-CTXR')
+            if step == 'cleanup':
+                self.assertEqual(saved.read_bytes(), b'OLDER')
+            else:
+                self.assertEqual(self.attempt(payload).read_bytes(), pending)
+            return
+        self.assertEqual(self.attempt(payload).read_bytes(), pending)
+        if step.startswith('changed-'):
+            self.assertTrue(self.marker.exists())
+            self.assertEqual(self.candidate.read_bytes(), payload)
+            self.assertEqual(self.ctxr.read_bytes(), b'UNEXPECTED' if step == 'changed-live' else b'GOOD-CTXR')
+            self.assertEqual(backup.exists(), step == 'changed-backup')
+            if older or step == 'changed-saved':
+                self.assertEqual(saved.read_bytes(), b'UNEXPECTED' if step == 'changed-saved' else b'OLDER')
+            return
+        if step in ('marker-sync', 'flush-3'):
+            self.assertFalse(self.marker.exists())
+            self.assertEqual(self.ctxr.read_bytes(), payload)
+            self.assertEqual(backup.read_bytes(), b'GOOD-CTXR')
+        else:
+            self.assertTrue(self.marker.exists())
+            self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+            self.assertEqual(self.candidate.read_bytes(), payload)
+        if step in ('missing-at-sync', 'marker-sync', 'flush-3'):
+            if older:
+                self.assertEqual(saved.read_bytes(), b'OLDER')
+            return
+        self.assertFalse(saved.exists())
+        self.assertEqual(backup.read_bytes() if backup.exists() else None, b'OLDER' if older else None)
+        self.flush.side_effect = None
+        self.commit()
+        self.assertEqual(self.ctxr.read_bytes(), payload)
+        self.assertEqual(backup.read_bytes(), b'GOOD-CTXR')
+        self.assertFalse(self.marker.exists())
+
+    def test_unpinned_ctxr_never_restores_a_damaged_backup(self):
+        for older in (False, True):
+            for slot in (1, 2, 3):
+                for fault in ('damage', 'damage-and-raise', 'read-error'):
+                    with self.subTest(older=older, slot=slot, fault=fault):
+                        case = TrialTests()
+                        try:
+                            case.setUp()
+                            case.check_damaged_backup(older, slot, fault)
+                        finally:
+                            case.doCleanups()
+
+    def check_damaged_backup(self, older, slot, fault):
+        self.ctxr_setup()
+        self.capability.unlink()
+        backup = self.ctxr.with_suffix('.bin.prev')
+        saved = backup.with_suffix('.prev.saved')
+        if older:
+            backup.write_bytes(b'OLDER')
+        self.apply()
+        payload = self.candidate.read_bytes()
+        self.ctxr_trial_boot()
+        self.flush.reset_mock()
+        read = Path.read_bytes
+        unreadable = False
+
+        def inject():
+            nonlocal unreadable
+            if self.flush.call_count == slot:
+                if fault == 'read-error':
+                    unreadable = True
+                else:
+                    backup.write_bytes(b'BAD-CTXR')
+                    if fault == 'damage-and-raise':
+                        raise OSError('flush failed')
+
+        def read_once(path):
+            nonlocal unreadable
+            if path == backup and unreadable:
+                unreadable = False
+                raise OSError('backup read failed')
+            return read(path)
+
+        self.flush.side_effect = inject
+        with patch.object(Path, 'read_bytes', read_once):
+            with self.assertRaises((OSError, bootchain.Refused)):
+                self.commit()
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR' if slot == 1 else payload)
+        self.assertEqual(backup.read_bytes(), b'GOOD-CTXR' if fault == 'read-error' else b'BAD-CTXR')
+        if older:
+            self.assertEqual(saved.read_bytes(), b'OLDER')
+        self.assertEqual(self.marker.exists(), slot != 3)
+        self.assertNotIn('result', json.loads(self.attempt(payload).read_bytes()))
+
+    def test_ctxr_without_pin_still_checks_trial(self):
+        self.ctxr_setup()
+        self.capability.unlink()
+        self.apply()
+        self.ctxr_trial_boot()
+        self.measure_ctxr(self.ctxr)
+        with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+            self.commit()
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+        self.assertTrue(self.marker.exists())
+
+    def test_ctxr_malformed_pin_capability(self):
+        self.ctxr_setup()
+        for value in (b'', b'v1', b'v1\0\0', b'v2\0'):
+            with self.subTest(value=value):
+                self.capability.write_bytes(value)
+                with self.assertRaisesRegex(bootchain.Refused, 'pin capability'):
+                    self.apply()
+                self.assertFalse(self.marker.exists())
+
+    def test_ctxr_pin_blocks_mutation_and_guard(self):
+        self.ctxr_setup()
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot-ctxr.bin.next\0')
+        self.put('/esp/m1n1/ctxr.pin', hashlib.sha256(self.ctxr.read_bytes()).digest())
+        for args in (['--check'], [], ['--commit'], ['--retry'], ['--guard']):
+            with patch.object(bootchain.subprocess, 'run') as run:
+                self.assertEqual(bootchain.main(args, self.root, self.env), 1)
+                run.assert_not_called()
+
+    def test_recover_ctxr_requires_a_pin_and_preserves_unrelated_state(self):
+        self.ctxr_setup()
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/j700-daily7.bin\n')
+        args = ['--recover-ctxr']
+        self.assertEqual(bootchain.main(args, self.root, self.env), 1)
+        pin = self.put('/esp/m1n1/ctxr.pin', hashlib.sha256(self.ctxr.read_bytes()).digest())
+        self.assertEqual(bootchain.main(args, self.root, self.env), 1)
+        self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/j700-daily7.bin\n')
+        self.assertTrue(pin.exists())
+
+    def test_recover_ctxr_rolls_back_an_interrupted_publication(self):
+        self.ctxr_setup()
+        self.apply()
+        payload = self.candidate.read_bytes()
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        pin = self.put('/esp/m1n1/ctxr.pin', hashlib.sha256(self.ctxr.read_bytes()).digest())
+        self.ctxr.rename(self.ctxr.with_name('boot-ctxr.bin.prev'))
+        self.candidate.rename(self.ctxr)
+        args = ['--recover-ctxr']
+        for options in (['--commit'], ['--allow-downgrade'], args):
+            self.assertEqual(bootchain.main(args + options, self.root, self.env), 1)
+        self.capability.unlink()
+        self.assertEqual(bootchain.main(args, self.root, self.env), 1)
+        self.assertTrue(pin.exists())
+        self.capability.write_bytes(b'v1\0')
+        self.assertEqual(bootchain.main(args, self.root, self.env), 0)
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+        self.assertEqual(self.candidate.read_bytes(), payload)
+        self.assertFalse(pin.exists())
+        self.assertEqual(bootchain.main(args, self.root, self.env), 1)
+
+    def test_ctxr_commit_needs_loaded_candidate(self):
+        self.ctxr_setup()
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot-ctxr.bin.next\0')
+        self.sane()
+        with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+            self.commit()
+        self.assertFalse((self.ctxr.parent / 'ctxr.pin').exists())
 
     def test_trial_candidate_is_the_signed_stage2(self):
         self.trial_setup()
@@ -661,6 +1180,233 @@ class TrialTests(unittest.TestCase):
         receipt = json.loads(self.candidate.with_name('boot.bin.next.json').read_text())
         self.assertEqual(receipt['sha256'], hashlib.sha256(candidate).hexdigest())
 
+    def test_ordinary_commit_requires_matching_stage1_measurement(self):
+        # 1. Recording Stage 1 (b23) with stale, missing, or conflicting measurement refuses before touching ESP.
+        self.trial_setup()
+        self.put('/proc/device-tree/chosen/aura,stage1-version', b'1.0.0b23\0')
+        self.put('/proc/device-tree/chosen/aurora,measure-0',
+                 f'stage1;0;next-stage;0;0;0;{hashlib.sha256(b"GOOD-STAGE2").hexdigest()}\0'.encode())
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
+        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot.bin.next\0')
+        self.sane()
+        # Stale measurement (old GOOD-STAGE2 instead of candidate) -> refused, ESP untouched.
+        with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+            self.commit()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertFalse(self.target.with_name('boot.bin.prev').exists())
+        self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
+
+        # Missing measurement on recording Stage 1 -> refused, ESP untouched.
+        (self.root / 'proc/device-tree/chosen/aurora,measure-0').unlink()
+        with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+            self.commit()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
+
+        # Conflicting measurements -> refused, ESP untouched.
+        cand_body = bootchain.loaded_digest(self.candidate.read_bytes())
+        self.put('/proc/device-tree/chosen/aurora,measure-0',
+                 f'stage1;0;next-stage;0;0;0;{cand_body}\0'.encode())
+        self.put('/proc/device-tree/chosen/aurora,measure-1',
+                 f'stage1;0;next-stage;0;0;0;{hashlib.sha256(b"GOOD-STAGE2").hexdigest()}\0'.encode())
+        with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+            self.commit()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        (self.root / 'proc/device-tree/chosen/aurora,measure-1').unlink()
+
+        # Matching measurement -> commits cleanly.
+        self.commit()
+        self.assertNotEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertFalse(self.marker.exists())
+
+        # 2. Signed candidate (AURSIGT1 trailer): full signed receipt hash AND loaded_digest body match.
+        self.tearDown()
+        self.setUp()
+        self.trial_setup()
+        self.put('/proc/device-tree/chosen/aura,stage1-version', b'1.0.0b23\0')
+        self.put('/proc/device-tree/chosen/aurora,measure-0',
+                 f'stage1;0;next-stage;0;0;0;{hashlib.sha256(b"GOOD-STAGE2").hexdigest()}\0'.encode())
+        signer = self.put(
+            '/usr/bin/aurora-secboot',
+            f'#!{sys.executable}\nimport struct, sys\n'
+            'data = open(sys.argv[3], "rb").read()\n'
+            'body_len = len(data)\n'
+            'trailer = b"aura_sigPAYLOAD" + struct.pack("<Q", body_len) + b"AURSIGT1"\n'
+            'open(sys.argv[4], "wb").write(data + trailer)\n'.encode(),
+        )
+        signer.chmod(0o755)
+        self.apply()
+        signed_payload = self.candidate.read_bytes()
+        body_digest = bootchain.loaded_digest(signed_payload)
+        full_digest = hashlib.sha256(signed_payload).hexdigest()
+        self.assertNotEqual(body_digest, full_digest)
+        self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
+        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot.bin.next\0')
+        self.put('/proc/device-tree/chosen/aurora,measure-0',
+                 f'stage1;0;next-stage;0;0;0;{body_digest}\0'.encode())
+        self.sane()
+        self.commit()
+        self.assertEqual(hashlib.sha256(self.target.read_bytes()).hexdigest(), full_digest)
+
+        # 3. Only known non-recording trial loaders (b4..b11) may commit without a measurement;
+        # absent, unparseable, dev-*, pre-b4, and >= b12 loaders MUST refuse without touching ESP.
+        for bad_ver in (None, b'unknown\0', b'dev-8785b07e4bf4\0', b'1.0.0b3\0', b'1.0.0b12\0'):
+            self.tearDown()
+            self.setUp()
+            self.trial_setup()
+            self.apply()
+            attempt_path = self.attempt(self.candidate.read_bytes())
+            attempt_before = attempt_path.read_bytes()
+            if bad_ver is None:
+                for p in ('aura,stage1-version', 'aurora,aura-stage1-version', 'asahi,m1n1-stage1-version'):
+                    f = self.root / 'proc/device-tree/chosen' / p
+                    if f.exists():
+                        f.unlink()
+            else:
+                self.put('/proc/device-tree/chosen/aura,stage1-version', bad_ver)
+            self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
+            self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot.bin.next\0')
+            self.sane()
+            with self.assertRaisesRegex(bootchain.Refused, 'measurement'):
+                self.commit()
+            self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+            self.assertFalse(self.target.with_name('boot.bin.prev').exists())
+            self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
+            self.assertEqual(attempt_path.read_bytes(), attempt_before)
+
+        # Known non-recording trial loader control (1.0.0b8) still commits without measurement.
+        self.tearDown()
+        self.setUp()
+        self.trial_setup()
+        self.put('/proc/device-tree/chosen/aura,stage1-version', b'1.0.0b8\0')
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
+        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot.bin.next\0')
+        self.sane()
+        self.commit()
+        self.assertFalse(self.marker.exists())
+
+    def test_only_empty_rpm_image_check_defers_until_first_kernel(self):
+        def check(**env):
+            return bootchain.main(['--check'], root=self.root, env=env)
+        self.assertEqual(check(), 1)
+        self.assertEqual(check(AURORA_RPM_BOOT_INPUT='1'), 0)
+        self.assertEqual(check(AURORA_RPM_BOOT_INPUT='1', TARGET='/esp/m1n1/boot.bin'), 1)
+        self.put('/proc/device-tree/compatible', b'apple,j700\0')
+        self.assertEqual(check(AURORA_RPM_BOOT_INPUT='1'), 1)
+        self.assertEqual(check(AURORA_RPM_BOOT_INPUT='1', AURORA_DEVICE_TREE_COMPATIBLE='/missing'), 0)
+        self.put('/usr/lib/modules/7.3/vmlinuz', b'kernel without trees')
+        self.assertEqual(check(AURORA_RPM_BOOT_INPUT='1', AURORA_DEVICE_TREE_COMPATIBLE='/missing'), 1)
+
+    def test_new_and_repeated_trials_do_not_report_live_verification(self):
+        self.ctxr_setup()
+        for firmware in ('False', 'True'):
+            self.env['AURORA_FIRMWARE_DT'] = firmware
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.apply()
+            self.assertIn('Stage 2 trial pending', out.getvalue())
+            self.assertNotIn('Stage 2 verified', out.getvalue())
+            self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+
+    def interrupted_ctxr(self):
+        self.ctxr_setup()
+        self.apply()
+        attempt = self.attempt(self.candidate.read_bytes())
+        self.marker.unlink()
+        self.candidate.unlink()
+        self.candidate.with_name('boot-ctxr.bin.next.json').unlink()
+        return attempt
+
+    def test_interrupted_ctxr_is_held_until_inputs_change(self):
+        attempt = self.interrupted_ctxr()
+        record = attempt.read_bytes()
+        for firmware in ('False', 'True'):
+            self.env['AURORA_FIRMWARE_DT'] = firmware
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.apply()
+            self.assertIn('Stage 2 left unchanged', out.getvalue())
+            self.assertNotIn('Stage 2 verified', out.getvalue())
+            self.assertNotIn('--retry', out.getvalue())
+            self.assertFalse(self.marker.exists())
+            self.assertFalse(self.candidate.exists())
+            self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+            self.assertEqual(attempt.read_bytes(), record)
+        self.put('/usr/lib64/m1n1/m1n1.bin', b'AURA-2')
+        self.apply()
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot-ctxr.bin.next\n')
+        self.assertTrue(self.candidate.read_bytes().startswith(b'AURA-2'))
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+        self.assertEqual(attempt.read_bytes(), record)
+
+    def test_interrupted_ctxr_checks_live_generation(self):
+        self.interrupted_ctxr()
+        self.attempt(self.ctxr.read_bytes()).write_text(json.dumps({'generation': 1}))
+        self.put('/usr/lib/modules/7.3/dtb-abi', b'2\n')
+        with self.assertRaisesRegex(bootchain.Refused, 'live Stage 2 carries generation 1'):
+            self.apply()
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+
+    def test_mounted_check_refuses_foreign_marker_even_before_inputs_change(self):
+        self.ctxr_setup()
+        self.ctxr.write_bytes(bootchain.Update(self.root, self.env).plan()[3])
+        self.measure_ctxr(self.ctxr)
+        self.assertEqual(bootchain.main(['--check'], self.root, self.env), 0)
+        for state in ('armed', 'spent'):
+            foreign = f'{state}\nm1n1/lab.bin\n'.encode()
+            self.marker.write_bytes(foreign)
+            with contextlib.redirect_stderr(io.StringIO()) as log:
+                self.assertEqual(bootchain.main(['--check'], self.root, self.env), 1)
+            self.assertIn('another aura-try owns', log.getvalue())
+            self.assertEqual(self.marker.read_bytes(), foreign)
+        self.assertFalse(self.candidate.exists())
+        self.assertFalse((self.root / 'boot/dtb-7.3').exists())
+
+    def test_spent_foreign_marker_still_protects_ctxr(self):
+        self.ctxr_setup()
+        foreign = b'spent\nm1n1/other.bin\n'
+        self.marker.write_bytes(foreign)
+        with self.assertRaisesRegex(bootchain.Refused, 'another aura-try'):
+            self.apply()
+        self.assertEqual(self.marker.read_bytes(), foreign)
+        self.assertFalse((self.root / 'boot/dtb-7.3').exists())
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+
+    def test_compatible_add_protects_only_the_measured_running_trial(self):
+        self.ctxr_setup()
+        self.ctxr.write_bytes(b'OLD' + self.dtb('j700', 1) + gzip.compress(b'U-BOOT', mtime=0))
+        self.measure_ctxr(self.ctxr)
+        self.apply()
+        self.ctxr_trial_boot()
+        self.kernel('7.4', board='j700')
+        self.env.update(AURORA_KERNEL_ACTION='add', AURORA_KERNEL_VERSION='7.4')
+        self.env['KERNEL_INSTALL_MACHINE_ID'] = 'a' * 32
+        grubenv = self.put('/boot/grub2/grubenv', b'saved_entry=' + b'a' * 32 + b'-7.3\n')
+        staging = self.root / 'staging'
+        staging.mkdir()
+        self.env['KERNEL_INSTALL_STAGING_AREA'] = str(staging)
+        hold = staging / 'aurora-trial-kernel'
+        receipt = self.candidate.with_suffix('.next.json')
+        paths = (self.ctxr, self.marker, self.candidate, receipt, self.attempt(self.candidate.read_bytes()))
+        before = [p.read_bytes() for p in paths]
+        self.assertEqual(bootchain.main([], self.root, self.env), 0)
+        self.assertEqual(hold.read_text(), '7.3\n')
+        self.assertEqual([p.read_bytes() for p in paths], before)
+        hold.unlink()
+        grubenv.write_bytes(b'saved_entry=operator-choice\n')
+        self.assertTrue(bootchain.Update(self.root, self.env).finish_add())
+        self.assertFalse(hold.exists())
+        grubenv.write_bytes(b'saved_entry=' + b'a' * 32 + b'-7.3\n')
+        self.measure_ctxr(self.ctxr)
+        self.assertTrue(bootchain.Update(self.root, self.env).finish_add())
+        self.assertFalse(hold.exists())
+        self.measure_ctxr(self.candidate)
+        receipt.unlink()
+        self.assertTrue(bootchain.Update(self.root, self.env).finish_add())
+        self.assertFalse(hold.exists())
+
     def test_ctxr_trial_keeps_both_live_slots(self):
         self.ctxr_setup()
         self.apply()
@@ -670,13 +1416,191 @@ class TrialTests(unittest.TestCase):
         self.assertIn(self.dtb('j700', 1), self.candidate.read_bytes())
         self.assertNotIn(self.dtb('j413', 1), self.candidate.read_bytes())
 
+    def ctxr_trial_boot(self):
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot-ctxr.bin.next\0')
+        self.sane()
+        self.measure_ctxr(self.candidate)
+        self.put('/proc/sys/kernel/osrelease', b'7.3\n')
+        self.measure_dtb(self.dtb('j700', 1))
+
+    def measure_dtb(self, blob, index=1):
+        node = f'/proc/device-tree/chosen/aurora,boot-security/measurement@{index}'
+        self.put(node + '/stage', b'stage2\0')
+        self.put(node + '/component', b'dtb\0')
+        return self.put(node + '/sha256', hashlib.sha256(blob).digest())
+
+    def assert_ctxr_unchanged(self, operation):
+        def snapshot():
+            return {p: p.read_bytes() for directory in ('esp', 'var/lib/aurora-stage2')
+                    for p in (self.root / directory).rglob('*') if p.is_file()}
+
+        before = snapshot()
+        with self.assertRaises(bootchain.Refused):
+            operation()
+        self.assertEqual(snapshot(), before)
+
+    def test_ctxr_commit_requires_one_matching_measured_tree(self):
+        self.ctxr_setup()
+        self.apply()
+        self.ctxr_trial_boot()
+        digest = self.measure_dtb(self.dtb('j700', 2))
+        self.assert_ctxr_unchanged(self.commit)
+        digest.unlink()
+        self.assert_ctxr_unchanged(self.commit)
+        digest.write_bytes(b'bad')
+        self.assert_ctxr_unchanged(self.commit)
+        self.measure_dtb(self.dtb('j700', 1))
+        self.measure_dtb(self.dtb('j700', 2), index=2)
+        self.assert_ctxr_unchanged(self.commit)
+
+    def test_ctxr_commit_requires_running_and_selected_trial_kernel(self):
+        self.ctxr_setup()
+        self.apply()
+        self.ctxr_trial_boot()
+        self.put('/proc/sys/kernel/osrelease', b'7.2\n')
+        self.assert_ctxr_unchanged(self.commit)
+        self.put('/proc/sys/kernel/osrelease', b'7.3\n')
+        self.kernel('7.4', board='j700')
+        self.put('/boot/grub2/grubenv', b'saved_entry=abc-7.4\n')
+        self.assert_ctxr_unchanged(self.commit)
+
+    def test_ctxr_retry_and_commit_recheck_same_version_tree(self):
+        self.ctxr_setup()
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        self.kernel('7.3', 2, board='j700')
+        self.assert_ctxr_unchanged(bootchain.Update(self.root, self.env).retry_trial)
+        self.ctxr_trial_boot()
+        self.assert_ctxr_unchanged(self.commit)
+
+    def test_ctxr_recheck_tree_before_arming(self):
+        self.ctxr_setup()
+
+        def change_tree():
+            if not self.marker.exists():
+                self.kernel('7.3', 2, board='j700')
+
+        self.flush.side_effect = change_tree
+        with self.assertRaisesRegex(bootchain.Refused, 'selected kernel'):
+            self.apply()
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+        receipt = self.candidate.with_name(self.candidate.name + '.json')
+        self.assertEqual(self.attempt(self.candidate.read_bytes()).read_bytes(), receipt.read_bytes())
+        self.flush.side_effect = None
+        self.kernel('7.3', board='j700')
+        self.apply()
+        self.assertFalse(self.marker.exists())
+
+    def test_ctxr_recheck_default_before_arming(self):
+        self.ctxr_setup()
+        self.kernel('7.4', board='j700')
+        default = self.put('/boot/grub2/grubenv', b'saved_entry=abc-7.3\n')
+        self.flush.side_effect = lambda: default.write_bytes(b'saved_entry=abc-7.4\n')
+        with self.assertRaisesRegex(bootchain.Refused, 'selected kernel'):
+            self.apply()
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+
+    def test_ctxr_retry_reports_armed_kernel(self):
+        self.ctxr_setup()
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(bootchain.main(['--retry'], self.root, self.env), 0)
+        self.assertIn('rearmed for kernel 7.3 at m1n1/boot-ctxr.bin.next', log.getvalue())
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot-ctxr.bin.next\n')
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+
+    def test_ctxr_preserves_foreign_marker_arriving_during_flush(self):
+        self.ctxr_setup()
+        foreign = b'spent\nm1n1/lab.bin\n'
+        self.flush.side_effect = lambda: self.marker.write_bytes(foreign)
+        with self.assertRaisesRegex(bootchain.Refused, 'another aura-try'):
+            self.apply()
+        self.assertEqual(self.marker.read_bytes(), foreign)
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+
+    def test_ctxr_tree_change_during_publication_preserves_rollback(self):
+        self.ctxr_setup()
+        self.apply()
+        payload = self.candidate.read_bytes()
+        self.ctxr_trial_boot()
+
+        def change_tree():
+            if not self.marker.exists():
+                self.kernel('7.3', 2, board='j700')
+
+        self.flush.side_effect = change_tree
+        with self.assertRaisesRegex(bootchain.Refused, 'selected kernel'):
+            self.commit()
+        self.flush.side_effect = None
+        self.assertNotIn('result', json.loads(self.attempt(payload).read_bytes()))
+        self.assertEqual((self.ctxr.parent / 'ctxr.pin').read_bytes(), hashlib.sha256(b'GOOD-CTXR').digest())
+        self.ordinary_boot()
+        self.measure_ctxr(self.ctxr.with_name('boot-ctxr.bin.prev'))
+        bootchain.Update(self.root, self.env).recover_ctxr()
+        self.assertEqual(self.ctxr.read_bytes(), b'GOOD-CTXR')
+        self.assertEqual(self.candidate.read_bytes(), payload)
+
+    def test_ctxr_default_change_after_commit_keeps_pin_until_reconciled(self):
+        self.ctxr_setup()
+        self.apply()
+        payload = self.candidate.read_bytes()
+        self.ctxr_trial_boot()
+        pin = self.ctxr.parent / 'ctxr.pin'
+
+        def change_default():
+            if json.loads(self.attempt(payload).read_bytes()).get('result') == 'committed':
+                self.kernel('7.4', board='j700')
+                self.put('/boot/grub2/grubenv', b'saved_entry=abc-7.4\n')
+
+        self.flush.side_effect = change_default
+        with self.assertRaisesRegex(bootchain.Refused, 'selected kernel'):
+            self.commit()
+        self.flush.side_effect = None
+        self.assertEqual(pin.read_bytes(), hashlib.sha256(b'GOOD-CTXR').digest())
+        self.ordinary_boot()
+        self.measure_ctxr(self.ctxr.with_name('boot-ctxr.bin.prev'))
+        self.assert_ctxr_unchanged(bootchain.Update(self.root, self.env).recover_ctxr)
+        self.put('/boot/grub2/grubenv', b'saved_entry=abc-7.3\n')
+        bootchain.Update(self.root, self.env).recover_ctxr()
+        self.assertFalse(pin.exists())
+        self.assertEqual(self.ctxr.read_bytes(), payload)
+
+    def test_ctxr_recovery_rechecks_selection_before_removing_pin(self):
+        self.ctxr_setup()
+        self.apply()
+        self.ctxr_trial_boot()
+        with patch.object(bootchain.Update, 'clear_pin', side_effect=OSError('interrupted')):
+            with self.assertRaises(OSError):
+                self.commit()
+        (self.root / 'proc/device-tree/chosen/aurora,trial').unlink()
+        self.measure_ctxr(self.ctxr.with_name('boot-ctxr.bin.prev'))
+        self.measure_dtb(self.dtb('j700', 2))
+        self.kernel('7.3', 2, board='j700')
+        self.assert_ctxr_unchanged(bootchain.Update(self.root, self.env).recover_ctxr)
+        self.kernel('7.3', 1, board='j700')
+        self.assertEqual(bootchain.main(['--recover-ctxr'], self.root, self.env), 0)
+        self.assertFalse((self.ctxr.parent / 'ctxr.pin').exists())
+
+    def test_ctxr_commit_accepts_another_selected_firmware_profile(self):
+        self.ctxr_setup()
+        second = self.dtb('j700', 2)
+        self.put('/usr/lib/modules/7.3/dtb/apple/t8140-j700-alt.dtb', second)
+        self.apply()
+        self.ctxr_trial_boot()
+        self.measure_dtb(second)
+        payload = self.candidate.read_bytes()
+        self.commit()
+        self.assertEqual(self.ctxr.read_bytes(), payload)
+
     def test_ctxr_commit_replaces_only_the_ctxr_slot(self):
         self.ctxr_setup()
         self.apply()
         payload = self.candidate.read_bytes()
-        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
-        self.put('/proc/device-tree/chosen/aurora,trial', b'm1n1/boot-ctxr.bin.next\0')
-        self.sane()
+        self.ctxr_trial_boot()
         self.commit()
         self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
         self.assertEqual(self.ctxr.read_bytes(), payload)
@@ -711,6 +1635,60 @@ class TrialTests(unittest.TestCase):
         self.apply()  # Package triggers on the same boot do not rearm.
         self.assertFalse(self.marker.exists())
 
+    def test_b8_interrupted_ctxr_publication_is_not_fallback(self):
+        self.ctxr_setup()
+        self.put('/proc/device-tree/chosen/asahi,m1n1-stage1-version', b'1.0.0b8\0')
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot-ctxr.bin.next\n')
+        previous = self.ctxr.with_name('boot-ctxr.bin.prev')
+        saved = previous.with_name(previous.name + '.saved')
+        receipt = self.candidate.with_name(self.candidate.name + '.json')
+        payload = self.candidate.read_bytes()
+        attempt = self.attempt(payload)
+        previous.write_bytes(self.ctxr.read_bytes())
+        saved.write_bytes(b'OLDER')
+        self.candidate.replace(self.ctxr)  # Interrupted before marker removal.
+        paths = (self.marker, self.ctxr, previous, saved, self.candidate, receipt, attempt)
+
+        def inventory():
+            return [p.read_bytes() if p.exists() else None for p in paths]
+
+        for state in ('rotating', 'published', 'duplicate', 'wrong previous', 'missing target'):
+            with self.subTest(state=state):
+                if state == 'published':
+                    saved.unlink()  # No prior backup to rotate.
+                elif state == 'duplicate':
+                    self.candidate.write_bytes(payload)
+                elif state == 'wrong previous':
+                    self.ctxr.write_bytes(b'UNRELATED')
+                elif state == 'missing target':
+                    self.ctxr.unlink()
+                before = inventory()
+                with self.assertRaises(bootchain.Refused):
+                    self.commit()
+                self.assertEqual(inventory(), before)
+
+    def test_spent_trial_requires_matching_uncommitted_receipts(self):
+        self.trial_setup()
+        self.apply()
+        self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
+        receipt = self.candidate.with_name(self.candidate.name + '.json')
+        attempt = self.attempt(self.candidate.read_bytes())
+        details = json.loads(receipt.read_text())
+        self.assertEqual(details.get('previous_sha256'), hashlib.sha256(self.target.read_bytes()).hexdigest())
+        for path in (self.candidate, receipt, attempt):
+            data = path.read_bytes()
+            path.unlink()
+            with self.assertRaises(bootchain.Refused):
+                self.commit()
+            path.write_bytes(data)
+        for invalid in (dict(details, result='committed'),
+                        {k: v for k, v in details.items() if k != 'previous_sha256'}):
+            for path in (receipt, attempt):
+                path.write_text(json.dumps(invalid))
+            with self.assertRaises(bootchain.Refused):
+                self.commit()
+
     def test_fallback_keeps_live_and_never_rearms_this_kernel(self):
         self.trial_setup()
         self.apply()
@@ -719,7 +1697,7 @@ class TrialTests(unittest.TestCase):
         with patch('builtins.print') as log:
             self.commit()
         self.assertEqual(log.call_count, 1)
-        self.assertIn('fell back', log.call_args[0][0])
+        self.assertIn('previous Stage 2 verified on disk', log.call_args[0][0])
         self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
         self.assertEqual(self.candidate.read_bytes(), payload)
         self.apply()
@@ -793,6 +1771,7 @@ class TrialTests(unittest.TestCase):
         with patch('builtins.print') as log:
             self.apply()  # Reverting to the failed candidate does not retry it.
         self.assertIn('already attempted', log.call_args_list[0][0][0])
+        self.assertNotIn('--retry', log.call_args_list[0][0][0])
         self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
         self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
 
@@ -1350,6 +2329,121 @@ soc@200000000 {{ {first_soc} }}; soc@2308000000 {{}}; soc {{ {plain_soc} }}; }};
             bootchain.Update(self.root, self.env).guard()
         command.assert_not_called()
 
+    def test_previous_backup_survives_failed_commit_then_rotates_on_success(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        payload = self.candidate.read_bytes()
+        self.prev.write_bytes(b'OLDER')
+        for fail in (0, 1):
+            self.flush.side_effect = [None] * fail + [OSError('flush failed'), None]
+            with self.assertRaisesRegex(OSError, 'flush failed'):
+                self.commit()
+            self.assertEqual(self.prev.read_bytes(), b'OLDER')
+            self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+            self.assertEqual(self.candidate.read_bytes(), payload)
+            self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
+        self.flush.side_effect = None
+        self.commit()
+        self.assertEqual(self.prev.read_bytes(), b'GOOD-STAGE2')
+        self.assertEqual(self.target.read_bytes(), payload)
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.prev.with_suffix('.prev.saved').exists())
+
+    def test_full_esp_after_publication_restores_live_before_recreating_candidate(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        payload = self.candidate.read_bytes()
+        self.prev.write_bytes(b'OLDER')
+        attempt = self.attempt(payload)
+        pending = attempt.read_bytes()
+        receipt = self.candidate.with_name(self.candidate.name + '.json')
+        self.assertEqual(receipt.read_bytes(), pending)
+        replace = bootchain.replace_file
+
+        def fail_after_publish(path, data):
+            if not self.candidate.exists():
+                raise OSError(errno.ENOSPC, 'ESP full', str(path))
+            replace(path, data)
+
+        self.flush.reset_mock()
+        self.flush.side_effect = [None, OSError('publication flush failed'), None]
+        with patch.object(bootchain, 'replace_file', fail_after_publish):
+            with self.assertRaisesRegex(OSError, 'ESP full'):
+                self.commit()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertEqual(self.prev.read_bytes(), b'OLDER')
+        self.assertFalse(self.prev.with_suffix('.prev.saved').exists())
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(receipt.read_bytes(), pending)
+        self.assertEqual(attempt.read_bytes(), pending)
+        self.assertEqual(self.marker.read_bytes(), b'spent\nm1n1/boot.bin.next\n')
+        self.assertEqual(self.flush.call_count, 3)
+
+    def test_candidate_rewrite_error_without_previous_backup_keeps_live(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        replace = bootchain.replace_file
+
+        def fail_candidate(path, data):
+            if path == self.candidate:
+                raise OSError(errno.EIO, 'candidate write failed')
+            replace(path, data)
+
+        self.flush.reset_mock()
+        self.flush.side_effect = [None, OSError('publication flush failed'), None]
+        with patch.object(bootchain, 'replace_file', fail_candidate):
+            with self.assertRaisesRegex(OSError, 'candidate write failed'):
+                self.commit()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(self.flush.call_count, 3)
+
+    def test_failed_marker_removal_restores_both_images(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        payload = self.candidate.read_bytes()
+        self.prev.write_bytes(b'OLDER')
+        unlink = Path.unlink
+
+        def fail_marker(path, *args, **kwargs):
+            if path == self.marker:
+                raise OSError('marker removal failed')
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', fail_marker):
+            with self.assertRaisesRegex(OSError, 'marker removal failed'):
+                self.commit()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertEqual(self.prev.read_bytes(), b'OLDER')
+        self.assertEqual(self.candidate.read_bytes(), payload)
+        self.assertTrue(self.marker.exists())
+
+    def test_interrupted_backup_rotation_is_preserved(self):
+        self.trial_setup()
+        saved = self.prev.with_suffix('.prev.saved')
+        saved.write_bytes(b'OLDER')
+        with self.assertRaisesRegex(bootchain.Refused, 'backup'):
+            self.apply()
+        self.assertFalse(self.marker.exists())
+        saved.unlink()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        saved.write_bytes(b'OLDER')
+        with self.assertRaisesRegex(bootchain.Refused, 'backup'):
+            self.commit()
+        self.assertEqual(saved.read_bytes(), b'OLDER')
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+        self.assertTrue(self.candidate.exists())
+
     def test_commit_flush_failure_restores_live_and_keeps_candidate(self):
         self.trial_setup()
         self.apply()
@@ -1477,6 +2571,7 @@ class Stage1PathTests(unittest.TestCase):
     def test_stage1_loading_the_ctxr_slot_arms_its_trial(self):
         self.j713_setup()
         self.loaded(self.ctxr.read_bytes())
+        self.put('/proc/device-tree/chosen/aurora,stage1-ctxr-pin', b'v1\0')
         self.hook()
         self.assert_armed('boot-ctxr.bin')
         self.assertEqual(self.ctxr.read_bytes(), b'IMAGE-CTXR##aura_ver##1.0.0b13-g3c491419\0')
@@ -2214,6 +3309,67 @@ class Stage1PathTests(unittest.TestCase):
         self.assertIsNone(bootchain.aura_tag(b'##m1n1_ver##v1.4.21\0'))
         self.assertIsNone(bootchain.aura_tag(b'##aura_ver##bad tag\0'))
 
+    def test_unorderable_running_aura_is_held_without_confirmation(self):
+        # An unorderable running Stage 2 (such as a dev-<sha> build) cannot be
+        # ordered against a different candidate and must hold until confirmed.
+        for running_aura in (True, False):
+            for candidate in ('1.0.0b20-gfaaeed17', '1.0.0b23', 'dev-111111111111', None):
+                with self.subTest(running_aura=running_aura, candidate=candidate):
+                    self.assertTrue(bootchain.aura_is_older(candidate, 'dev-8785b07e4bf4', running_aura=running_aura))
+            with self.subTest(running_aura=running_aura, same=True):
+                self.assertFalse(bootchain.aura_is_older('dev-8785b07e4bf4', 'dev-8785b07e4bf4', running_aura=running_aura))
+            with self.subTest(running_aura=running_aura, strict=True):
+                self.assertFalse(bootchain.aura_is_older('1.0.0b20-gfaaeed17', 'dev-8785b07e4bf4',
+                                                         running_aura=running_aura, hold_unorderable=False))
+        # Stock Asahi m1n1 semver on the legacy property and absent running version stay allowed.
+        for legacy in ('v1.4.21', '1.6.1', 'v1.4.21-10-gabcdef01', ''):
+            self.assertFalse(bootchain.aura_is_older('1.0.0b23', legacy, running_aura=False), legacy)
+
+    def test_unorderable_running_stage2_holds_trial_and_allows_explicit_override(self):
+        for prop in ('aurora,aura-stage2-version', 'asahi,m1n1-stage2-version'):
+            with self.subTest(prop=prop):
+                self.setUp()
+                self.setup()
+                self.loaded(self.target.read_bytes())
+                self.put(f'/proc/device-tree/chosen/{prop}', b'dev-8785b07e4bf4\0')
+                self.put('/usr/lib64/m1n1/m1n1.bin', b'AURA##aura_ver##1.0.0b20-gfaaeed17\0')
+                self.assert_kept(self.esp(), 'running Stage 2 dev-8785b07e4bf4 cannot be ordered')
+                # Environment variable cannot bypass the hold; only explicit --allow-downgrade does.
+                _, err = self.hook(AURORA_STAGE2_ALLOW_DOWNGRADE='1')
+                self.assertFalse(self.marker.exists())
+                self.assertIn('--allow-downgrade', err)
+                self.hook(allow_downgrade=True)
+                self.assertTrue(self.marker.read_bytes().startswith(b'armed\n'))
+
+    def test_unorderable_running_stage2_allows_same_aura_tag_for_input_updates(self):
+        self.setup()
+        self.loaded(self.target.read_bytes())
+        self.put('/proc/device-tree/chosen/aurora,aura-stage2-version', b'dev-8785b07e4bf4\0')
+        self.PACKAGED = b'AURA##aura_ver##dev-8785b07e4bf4\0'
+        self.put('/usr/lib64/m1n1/m1n1.bin', self.PACKAGED)
+        self.hook()
+        self.assert_armed()
+
+    def test_unorderable_running_stage2_holds_direct_replacement_and_withdraws_armed_trial(self):
+        # Direct replacement (non-trial Stage 1) also holds without --allow-downgrade.
+        self.setup('1.0.0b3')
+        self.loaded(self.target.read_bytes())
+        self.put('/proc/device-tree/chosen/aurora,aura-stage2-version', b'dev-8785b07e4bf4\0')
+        self.put('/usr/lib64/m1n1/m1n1.bin', b'AURA##aura_ver##1.0.0b20-gfaaeed17\0')
+        self.assert_kept(self.esp(), 'running Stage 2 dev-8785b07e4bf4 cannot be ordered')
+        # An armed trial with a different aura is withdrawn when an unorderable Stage 2 is running.
+        self.setUp()
+        self.setup()
+        self.loaded(self.target.read_bytes())
+        self.PACKAGED = b'AURA##aura_ver##1.0.0b20-gfaaeed17\0'
+        self.put('/usr/lib64/m1n1/m1n1.bin', self.PACKAGED)
+        self.hook()
+        self.assert_armed()
+        self.put('/proc/device-tree/chosen/aurora,aura-stage2-version', b'dev-8785b07e4bf4\0')
+        _, err = self.hook()
+        self.assertFalse(self.marker.exists())
+        self.assertIn('running Stage 2 dev-8785b07e4bf4 cannot be ordered', err)
+
 
 class DtbNodesTests(unittest.TestCase):
     @staticmethod
@@ -2721,6 +3877,32 @@ class RefusedAddTests(unittest.TestCase):
             self.update().apply()
         self.assert_trial_for(self.NEW)
 
+    def test_missing_added_image_cannot_finish_on_the_kept_trees(self):
+        self.boot_setup()
+        self.install(self.NEW, 6)
+        (self.root / f'usr/lib/modules/{self.NEW}/vmlinuz').unlink()
+        status, log = self.kernel_install_add(self.NEW)
+        self.assert_stopped(status, log, self.NEW)
+        self.assert_no_trial()
+
+    def test_empty_added_image_cannot_stage_a_trial_or_finish(self):
+        self.boot_setup()
+        self.install(self.NEW, 6)
+        self.put(f'/usr/lib/modules/{self.NEW}/vmlinuz', b'')
+        status, log = self.kernel_install_add(self.NEW)
+        self.assert_stopped(status, log, self.NEW)
+        self.assert_no_trial()
+
+    def test_empty_retained_image_cannot_vouch_for_the_kept_trees(self):
+        self.boot_setup()
+        self.stale_kernel()
+        self.install(self.NEW, 6)
+        self.put(f'/usr/lib/modules/{self.DEFAULT}/vmlinuz', b'')
+        status, log = self.kernel_install_add(self.NEW)
+        self.assert_stopped(status, log, self.NEW)
+        self.assertIn('no installed kernel of DT ABI generation', log)
+        self.assert_no_trial()
+
     def test_a_kernel_of_another_generation_than_the_kept_trees_stops_kernel_install(self):
         # Generation 1 fallbacks refuse generation 2 trees, and the kept
         # generation 1 trees are not shown to boot the new kernel.
@@ -2840,7 +4022,7 @@ class TrialRetryTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.commit()
-        self.assertIn('fell back', out.getvalue())
+        self.assertIn('previous Stage 2 verified on disk', out.getvalue())
         self.assertIn('sudo update-aura --retry', out.getvalue())
 
         # Automatic re-apply still never rearms, and points to --retry.
@@ -2960,6 +4142,189 @@ class TrialRetryTests(unittest.TestCase):
         self.assertTrue((self.root / 'run/update-aura/transaction').exists())
         self.assertTrue(bootchain.Update(self.root, self.env).end_transaction())
         self.assertFalse((self.root / 'run/update-aura/transaction').exists())
+
+
+class SepIdentityMirrorGuardTests(unittest.TestCase):
+    """Guard Stage 2 arming/writing when the SEP OS identity mirror is missing, stale, or saved-only."""
+    setUp = BootchainTests.setUp
+    put = BootchainTests.put
+    dtb = BootchainTests.dtb
+    kernel = BootchainTests.kernel
+    apply = BootchainTests.apply
+    trial_setup = TrialTests.trial_setup
+
+    HI = 0x1122334455667788
+    LO = 0x99aabbccddeeff01
+    WANT = b'11223344-5566-7788-99aa-bbccddeeff01\n'
+    STALE = b'deadbeef-0000-1111-2222-333344445555\n'
+    MODPROBE_OK = (
+        f'options apple_sep os_uuid_hi=0x{HI:016x} os_uuid_lo=0x{LO:016x}\n'.encode()
+    )
+
+    def sep_diag(self, value):
+        self.put('/sys/bus/platform/devices/240000000.sep/diag/os_identity', (value + '\n').encode())
+
+    def mirror_path(self):
+        return self.root / 'esp/aurora/sep-os-identity'
+
+    def write_helper(self, body):
+        helper = self.put('/usr/libexec/aurora-sep-identity-mirror', f'#!{sys.executable}\n{body}'.encode())
+        helper.chmod(0o755)
+        return helper
+
+    def mock_modprobe(self, stdout, returncode=0):
+        original = bootchain.subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd and cmd[0] == 'modprobe':
+                return bootchain.subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=b'')
+            return original(cmd, *args, **kwargs)
+
+        return patch.object(bootchain.subprocess, 'run', side_effect=fake_run)
+
+    def test_explicit_valid_mirror_arms_without_running_helper(self):
+        self.trial_setup()
+        self.sep_diag('explicit')
+        self.put('/esp/aurora/sep-os-identity', self.WANT)
+        marker_ran = self.root / 'ran'
+        self.write_helper(f'from pathlib import Path\nPath({str(marker_ran)!r}).write_text("ran")\n')
+        with self.mock_modprobe(self.MODPROBE_OK):
+            self.apply()
+        self.assertFalse(marker_ran.exists())
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
+
+    def test_explicit_missing_mirror_runs_helper_and_verifies_readback(self):
+        self.trial_setup()
+        self.sep_diag('explicit')
+        mirror = self.mirror_path()
+        self.write_helper(
+            f'from pathlib import Path\n'
+            f'p = Path({str(mirror)!r})\n'
+            f'p.parent.mkdir(parents=True, exist_ok=True)\n'
+            f'p.write_bytes({self.WANT!r})\n'
+        )
+        with self.mock_modprobe(self.MODPROBE_OK):
+            self.apply()
+        self.assertEqual(mirror.read_bytes(), self.WANT)
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
+
+    def test_explicit_stale_mirror_runs_helper_and_verifies_readback(self):
+        self.trial_setup()
+        self.sep_diag('explicit')
+        mirror = self.put('/esp/aurora/sep-os-identity', self.STALE)
+        self.write_helper(f'from pathlib import Path\nPath({str(mirror)!r}).write_bytes({self.WANT!r})\n')
+        with self.mock_modprobe(self.MODPROBE_OK):
+            self.apply()
+        self.assertEqual(mirror.read_bytes(), self.WANT)
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
+
+    def test_explicit_helper_exit_zero_but_still_missing_refuses_without_touching_esp(self):
+        self.trial_setup()
+        self.sep_diag('explicit')
+        # Helper exits 0 without writing (e.g. unmounted /boot/efi or missing options).
+        self.write_helper('import sys\nsys.exit(0)\n')
+        with self.mock_modprobe(self.MODPROBE_OK):
+            with self.assertRaisesRegex(bootchain.Refused, 'missing on the Stage 1 ESP') as ctx:
+                self.apply()
+        self.assertNotIn('11223344', str(ctx.exception))
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+
+    def test_explicit_helper_exit_zero_but_still_stale_refuses_without_touching_esp(self):
+        self.trial_setup()
+        self.sep_diag('explicit')
+        self.put('/esp/aurora/sep-os-identity', self.STALE)
+        self.write_helper('import sys\nsys.exit(0)\n')
+        with self.mock_modprobe(self.MODPROBE_OK):
+            with self.assertRaisesRegex(bootchain.Refused, 'is stale after running') as ctx:
+                self.apply()
+        self.assertNotIn('11223344', str(ctx.exception))
+        self.assertNotIn('deadbeef', str(ctx.exception))
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.candidate.exists())
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+
+    def test_explicit_missing_or_conflicting_modprobe_options_refuses_without_leaking_uuid(self):
+        for bad_stdout in (
+            b'',
+            b'options apple_sep os_uuid_hi=0 os_uuid_lo=0\n',
+            f'options apple_sep os_uuid_hi=0x{self.HI:016x} os_uuid_hi=0x{self.HI + 1:016x}\n'.encode(),
+            b'options apple_sep os_uuid_hi=notanumber\n',
+        ):
+            self.tearDown()
+            self.setUp()
+            self.trial_setup()
+            self.sep_diag('explicit')
+            with self.mock_modprobe(bad_stdout):
+                with self.assertRaisesRegex(bootchain.Refused, 'missing, invalid, or conflicting') as ctx:
+                    self.apply()
+            self.assertNotIn('11223344', str(ctx.exception))
+            self.assertFalse(self.marker.exists())
+            self.assertFalse(self.candidate.exists())
+
+    def test_chosen_with_saved_only_cmdline_refuses_and_does_not_synthesize_pin(self):
+        self.trial_setup()
+        self.sep_diag('chosen')
+        self.put(
+            '/etc/kernel/cmdline',
+            f'root=UUID=abc apple_sep.os_uuid_hi=0x{self.HI:016x} apple_sep.os_uuid_lo=0x{self.LO:016x}\n'.encode(),
+        )
+        marker_ran = self.root / 'ran'
+        self.write_helper(f'from pathlib import Path\nPath({str(marker_ran)!r}).write_text("ran")\n')
+        with self.mock_modprobe(b''):
+            with self.assertRaisesRegex(bootchain.Refused, 'diag/os_identity=chosen') as ctx:
+                self.apply()
+        self.assertNotIn('11223344', str(ctx.exception))
+        self.assertFalse(marker_ran.exists())
+        self.assertFalse(self.mirror_path().exists())
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.candidate.exists())
+
+    def test_chosen_clean_arms_and_chosen_with_stale_mirror_verifies_removal(self):
+        # Clean chosen: no saved options, no mirror -> arms cleanly.
+        self.trial_setup()
+        self.sep_diag('chosen')
+        with self.mock_modprobe(b''):
+            self.apply()
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
+
+        # Chosen with stale ESP mirror: helper exits 0 without removing -> refused.
+        self.tearDown()
+        self.setUp()
+        self.trial_setup()
+        self.sep_diag('chosen')
+        mirror = self.put('/esp/aurora/sep-os-identity', self.STALE)
+        self.write_helper('import sys\nsys.exit(0)\n')
+        with self.mock_modprobe(b''):
+            with self.assertRaisesRegex(bootchain.Refused, 'stale aurora/sep-os-identity'):
+                self.apply()
+        self.assertFalse(self.marker.exists())
+
+        # Chosen with stale ESP mirror: helper removes it -> read-back verifies removal -> arms cleanly.
+        self.write_helper(f'from pathlib import Path\nPath({str(mirror)!r}).unlink()\n')
+        with self.mock_modprobe(b''):
+            self.apply()
+        self.assertFalse(mirror.exists())
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
+
+    def test_explicit_direct_write_legacy_stage1_also_guards_sep_mirror(self):
+        self.trial_setup()
+        self.put('/proc/device-tree/chosen/asahi,m1n1-stage1-version', b'1.0.0b3\0')
+        self.sep_diag('explicit')
+        self.write_helper('import sys\nsys.exit(0)\n')
+        with self.mock_modprobe(self.MODPROBE_OK):
+            with self.assertRaisesRegex(bootchain.Refused, 'missing on the Stage 1 ESP'):
+                self.apply()
+        self.assertEqual(self.target.read_bytes(), b'GOOD-STAGE2')
+
+    def test_offline_image_assembly_env_skips_host_sep_guard(self):
+        self.trial_setup()
+        self.sep_diag('explicit')
+        self.env['AURORA_DEVICE_TREE_ESP'] = '/run/aurora-image-esp-partuuid'
+        with self.mock_modprobe(b''):
+            self.apply()
+        self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
 
 
 if __name__ == '__main__':

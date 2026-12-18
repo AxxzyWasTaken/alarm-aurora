@@ -2,7 +2,7 @@
 Description=Commit a successful Aurora Stage 2 trial
 # Avoid the target's implicit ordering before its wanted services.
 DefaultDependencies=no
-After=local-fs.target multi-user.target
+After=local-fs.target multi-user.target aurora-sep-identity-mirror.service
 Before=shutdown.target
 Conflicts=shutdown.target
 
