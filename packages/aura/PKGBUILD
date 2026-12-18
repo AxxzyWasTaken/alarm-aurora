@@ -1,39 +1,39 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
-pkgver=1.0.0b21.r20261217
-pkgrel=2
+pkgver=1.0.0b23
+pkgrel=1
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aura'
 license=('MIT' 'GPL-2.0-only')
-_commit=a50b4a4c0409af57336935e3d7b46594c9d276a1
-_stage1_commit=4dbe902be7f3acf7f17b06449001354798955908
+_commit=11f47bfdc777da4dbbc44524ffe83883099c4c5e
+_stage1_commit=11f47bfdc777da4dbbc44524ffe83883099c4c5e
 # 1 once the pinned source has no monitor (aura#77); prepare() checks it. Such an
 # aura moves the kernel into the CTXR window, so it requires a kernel built with
 # CONFIG_ARM64_CTXR_EXECMEM, which linux-aurora provides as aurora-ctxr-execmem.
 _monitor_free=1
 _ctxr_kernel=()
 if (( _monitor_free )); then _ctxr_kernel=('aurora-ctxr-execmem'); fi
-_compat=1.6.1.aurora21
+_compat=1.6.1.aurora23
 provides=("m1n1=$_compat" "m1n1-aurora=$_compat" "m1n1-neo=$_compat")
 conflicts=('m1n1' 'm1n1-aurora' 'm1n1-neo')
 replaces=('m1n1-neo')
 makedepends=('git' 'clang' 'lld' 'llvm' 'rustup' 'make' 'python')
 options=('!strip' '!debug')
-_stage1_release_tag=v1.0.0b21
-_stage1_release_zip="aura-1.0.0b21-stage1.zip"
-_stage1_release_sha256='061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930'
-_stage1_raw_sha256='b10b4107eaca37b9c70f19d5a44bfd387c735b665aef5b9882fc8217b7dbef62'
-_stage1_macho_sha256='52059aa20ebf7238b2d898d428cedaec9505c5fd60af17bdfad99ae547cd83c3'
-_stage1_boot_macho_sha256='d30e176158fc5c0ff8a4a4bd38a7585f70ca67a63224d24388e57e8680a5a95d'
+_stage1_release_tag=v1.0.0b23
+_stage1_release_zip="aura-1.0.0b23-stage1.zip"
+_stage1_release_sha256='90902aa61de9605018638f7d6c4b18e8e8f1afc72775f70621278c319962a2e4'
+_stage1_raw_sha256='c127a22605d6e6d1173fbab5f17e7006d8ec7c826216a6377c8ec5753204b5fe'
+_stage1_macho_sha256='ee6b7a511ab14384f2b03c2991da1f6f3c57c4d46b5c857f2237e2e49d679cf3'
+_stage1_boot_macho_sha256='ba4e99ca191dae351fb81d3ac30743b3e04edc9e4bc032575d2ed1de9a03b7d2'
 noextract=("$_stage1_release_zip")
 source=("aura::git+$url.git#commit=$_commit"
         "aura-stage1::git+$url.git#commit=$_stage1_commit"
         "$_stage1_release_zip::$url/releases/download/$_stage1_release_tag/$_stage1_release_zip"
         build-qualification.json
         validate-qualification.py)
-sha256sums=('SKIP' 'SKIP' '061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930' 'd490887789b77227294b0c084388e9954bf44254745580bb661c9a802c60e419' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
+sha256sums=('SKIP' 'SKIP' '90902aa61de9605018638f7d6c4b18e8e8f1afc72775f70621278c319962a2e4' '5f5845c70e2f620c373e061a4feca5e07504e82e8873ddcac22ff4357d4ab055' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
 prepare() {
   rustup toolchain install stable --profile minimal --target aarch64-unknown-none-softfloat
   [[ $(git -C aura rev-parse HEAD) == "$_commit" ]]
