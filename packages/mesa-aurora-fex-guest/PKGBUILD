@@ -1,14 +1,14 @@
 # x86 payload for the aarch64 FEX host. CI builds this recipe on x86_64 Arch.
 pkgname=mesa-aurora-fex-guest
 epoch=1
-pkgver=27.0.0_devel.202612170409.e26a82586e1
+pkgver=27.0.0_devel.202612181146.bf3dbbe67b2
 pkgrel=1
 pkgdesc='Aurora Mesa x86_64 and i686 graphics layer for the FEX guest'
 arch=('any')
 url='https://github.com/aurora-silicon/mesa'
 license=('MIT')
-_commit=e26a82586e1941cfe989ddda8b6d3ea0165e42d3
-_sha256=8f71ec5b45e0dfdf5d99e29657ac968a1f99da11942a02a3d4f559fa39f331c2
+_commit=bf3dbbe67b2d6cdf0fe826aace5b565f412405c0
+_sha256=c0a543933ef96b98899604b3f2925f996ec824ea7e06f7fe6a9d2f42deae949d
 makedepends=('meson' 'ninja' 'gcc-libs' 'gcc' 'lib32-gcc-libs' 'lib32-glibc' 'clang' 'llvm' 'libclc'
              'spirv-llvm-translator' 'spirv-tools' 'glslang' 'rust' 'rust-bindgen' 'cbindgen'
              'python-mako' 'python-yaml' 'python-packaging' 'python-ply' 'python-pycparser'
@@ -24,7 +24,7 @@ source=("mesa-$_commit.tar.gz::https://codeload.github.com/aurora-silicon/mesa/t
         aurora-fex-mesa.service
         60-aurora-fex-mesa-upgrade.hook
         graphics_provider.json)
-sha256sums=('8f71ec5b45e0dfdf5d99e29657ac968a1f99da11942a02a3d4f559fa39f331c2' 'bb5094ed9c5377aae62925f57c7f3c3f75bd3d64b2cd70647277398bc4aa19f3'
+sha256sums=('c0a543933ef96b98899604b3f2925f996ec824ea7e06f7fe6a9d2f42deae949d' 'bb5094ed9c5377aae62925f57c7f3c3f75bd3d64b2cd70647277398bc4aa19f3'
             'acd1e005a05bd8e229300a846863b6fcb3c29f389d66d9c8b903cb5d70913503'
             'ee9a8cdc6c19a194246c4e8695245ec84a72d85e5c907278a9c82a73cc44c8e7')
 # The embedded x86 layer is not linked against the host's libraries.
