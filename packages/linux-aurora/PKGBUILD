@@ -14,6 +14,13 @@ pkgrel=75
 _commit=fabc832758e90908f4fb75c1e1db389502d03e68
 _sha256=91c8dfec1937bdc3f0c0a4a25dfb612340afaebc5b4f8f473fcb2f5208c16cb0
 
+# APFS (aurora-silicon/apfs kmod/) is built with this kernel and installed
+# with its modules, so modules_install signs it with this build's key and
+# 'modprobe apfs' works on a stock install. A module built against the headers
+# later would not carry that signature. Move the pin with the apfs repository.
+_apfs_commit=0980efb318d140ba7904ba72ae38c1d6a6d9f1e9
+_apfs_sha256=61b629065ab12a860abed08eeec4498f76b1bad5558d141a977c905532e43558
+
 # 1 with a kernel pin whose configuration resolves CONFIG_ARM64_CTXR_EXECMEM=y
 # (aurora-silicon/linux#985), which keeps every kernel code page inside the
 # CTXR window an aura without the monitor moves the kernel into. The package
@@ -60,10 +67,12 @@ makedepends=(
 )
 options=('!strip')
 source=(validate-config.py "linux-${_commit}.tar.gz::https://codeload.github.com/aurora-silicon/linux/tar.gz/${_commit}"
+        "apfs-${_apfs_commit}.tar.gz::https://codeload.github.com/aurora-silicon/apfs/tar.gz/${_apfs_commit}"
         rust-toolchain.toml bindgen-kernel.py config 50-aurora-user4k.cfg aurora-userpages.hook
         dtb-abi)
 sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
             "$_sha256"
+            "$_apfs_sha256"
             'a0a3b04e699d24a2852bd29aea876b51a92a1b4600c6ce05859979ffc66198ce'
             '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
             '2ff083497804ecf1980a4956968a46bbb6c897ce320571c4e8b0095cdd5f7930'
@@ -205,6 +214,11 @@ build() {
   export LLVM="${AURORA_LLVM:-1}" RUSTUP_TOOLCHAIN=stable
   export AURORA_BINDGEN_REAL="$srcdir/private-bindgen/rust-bindgen-0.73.2/target/release/bindgen"
   _make O="$PWD/build/base" -j"${OMARCHY_BUILD_JOBS:-10}" Image modules dtbs
+  echo "Building apfs..."
+  # kmod/Makefile builds the Rust engine with cargo (crates from Cargo.lock),
+  # then links it with the C glue against this tree.
+  _make -C "$srcdir/apfs-$_apfs_commit/kmod" KDIR="$PWD/build/base" \
+    -j"${OMARCHY_BUILD_JOBS:-10}" modules
   # The launcher includes this tree's prctl.h, so its numbers match the kernel.
   make -C tools/aurora-userpages
 }
@@ -246,6 +260,17 @@ _package_kernel() {
 
   echo "Installing modules..."
   _make O="$O" INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 modules_install
+  _make -C "$O" M="$srcdir/apfs-$_apfs_commit/kmod" INSTALL_MOD_PATH="$pkgdir/usr" \
+    INSTALL_MOD_DIR=extra INSTALL_MOD_STRIP=1 modules_install
+  depmod -ae -F "$O/System.map" -b "$pkgdir/usr" "$kernver"
+  # Signed like the in-tree modules, or the lockdown refuses it, and indexed in modules.dep.
+  local apfs="$modulesdir/extra/apfs.ko"
+  [[ -f $apfs ]] && tail -c 28 "$apfs" | grep -q '~Module signature appended~' || {
+    echo "linux-aurora: apfs.ko missing or unsigned" >&2; return 1;
+  }
+  grep -qE '(^|/)extra/apfs\.ko:' "$modulesdir/modules.dep" || {
+    echo "linux-aurora: extra/apfs.ko missing from modules.dep" >&2; return 1;
+  }
 
   echo "Installing device trees..."
   install -Dt "$modulesdir/dtbs" "$O"/arch/arm64/boot/dts/apple/*.dtb
