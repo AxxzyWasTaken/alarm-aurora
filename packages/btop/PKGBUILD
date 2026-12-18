@@ -1,0 +1,66 @@
+# Maintainer: Caleb Maclennan <caleb@alerque.com>
+# Maintainer: Hyacinthe Cartiaux <hyacinthe@archlinux.org>
+# Based on Omarchy's ARM64 package. Retain its AGX sysfs and hwmon
+# support and add Aurora DRM accounting and unified memory bandwidth.
+_omarchy=8048e57ee2263bedcbfc04229822cba858fab26e
+_patches="https://raw.githubusercontent.com/omacom/omarchy-pkgs/${_omarchy}/pkgbuilds/btop"
+
+pkgname=btop
+pkgver=1.4.8
+pkgrel=1.3
+pkgdesc='A monitor of system resources, bpytop ported to C++'
+arch=('aarch64')
+url="https://github.com/aristocratos/${pkgname}"
+license=('Apache-2.0')
+depends=(
+    'glibc'
+    'hicolor-icon-theme'
+    'libgcc'
+    'libstdc++'
+)
+makedepends=(
+    'cmake'
+    'gtest'
+    'lowdown'
+)
+optdepends=(
+    'rocm-smi-lib: AMD GPU support'
+)
+_archive="${pkgname}-${pkgver}"
+source=(
+    "${url}/archive/v${pkgver}/${_archive}.tar.gz"
+    "${_patches}/0001-linux-aarch64-gpu-support-intel-guard.patch"
+    "${_patches}/0002-linux-agx-gpu-collector.patch"
+    '0003-linux-aurora-drm-bandwidth.patch'
+)
+sha256sums=(
+    '67e07c21b770a6d884c5e50ba1d2cfc90732ea57459367d8732ec7ecbeb3be5f'
+    '44adf03606c64c7ba3141a31a2616e64658c4f1b4efde5df087d29d588f98c42'
+    'd5d9217a298a8732e0624968b9b512538e14c0c82262831dbbde3a512e72bd39'
+    'b9ed59b75d6a55703bacae167257c1af5b7edf3b788cda5fc6dfa4291d775df6'
+)
+
+prepare() {
+    local file
+    for file in "${source[@]:1}"; do
+        patch -d "${_archive}" -Np1 --fuzz=0 -i "${srcdir}/${file##*/}"
+    done
+}
+
+build() {
+    cd "${_archive}"
+    make all
+}
+
+check() {
+    cmake -B build-test -S "${_archive}" \
+        -DBTOP_GPU=ON \
+        -DBUILD_TESTING=ON
+    cmake --build build-test --target btop_test aurora_test
+    ctest --test-dir build-test --output-on-failure
+}
+
+package() {
+    cd "${_archive}"
+    make DESTDIR="$pkgdir" PREFIX=/usr install
+}

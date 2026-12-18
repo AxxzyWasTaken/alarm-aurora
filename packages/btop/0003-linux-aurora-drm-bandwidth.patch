@@ -1,0 +1,712 @@
+diff --git a/src/btop_draw.cpp b/src/btop_draw.cpp
+index 1c3b1bc..2fa2086 100644
+--- a/src/btop_draw.cpp
++++ b/src/btop_draw.cpp
+@@ -591,7 +591,7 @@ namespace Cpu {
+ 		auto graph_lo_field = Config::getS("cpu_graph_lower");
+ 		if (graph_lo_field == "Auto" or not v_contains(Cpu::available_fields, graph_lo_field)) {
+ 		#ifdef GPU_SUPPORT
+-			graph_lo_field = show_gpu ? "gpu-totals" : graph_up_field;
++			graph_lo_field = show_gpu and v_contains(Cpu::available_fields, "gpu-totals"s) ? "gpu-totals" : graph_up_field;
+ 		#else
+ 			graph_lo_field = graph_up_field;
+ 		#endif
+@@ -663,8 +663,8 @@ namespace Cpu {
+ 								continue;
+ 							auto& gpu = gpus[i]; auto& graph = graphs[i];
+ 
+-							//? GPU graphs
+-							if (gpu.supported_functions.gpu_utilization) {
++							//? Each metric can be available independently of engine utilization.
++							if (not safeVal(gpu.gpu_percent, graph_field).empty()) {
+ 								if (i + 1 < gpus.size()) {
+ 									graph = Draw::Graph{graph_width, graph_height, "cpu", safeVal(gpu.gpu_percent, graph_field), graph_symbol, invert, true};
+ 								}
+@@ -723,7 +723,7 @@ namespace Cpu {
+ 					width_left -= (gpu.supported_functions.mem_used ? 5 : 0);
+ 					width_left -= (gpu.supported_functions.mem_total ? 6 : 0);
+ 					width_left -= (gpu.supported_functions.pwr_usage ? 6 : 0);
+-					if (gpu.supported_functions.gpu_utilization) {
++					if (gpu.supported_functions.gpu_utilization and gpu.gpu_utilization_valid) {
+ 						gpu_meters[i] = Draw::Meter{width_left, "cpu" };
+ 					}
+ 				}
+@@ -817,7 +817,10 @@ namespace Cpu {
+ 							if (gpu_auto and v_contains(Gpu::shown_panels, i)) {
+ 								continue;
+ 							}
+-							try {
++							if (graph_field == "gpu-totals" and not gpus[i].gpu_utilization_valid) {
++								out += Theme::c("inactive_fg") + ljust("N/A", graph_width);
++								if (graph_height > 1) out += Mv::d(graph_height - 1);
++							} else try {
+ 								const auto& gpu_percent = gpus[i].gpu_percent;
+ 								out += graphs[i](safeVal(gpu_percent, graph_field), (data_same or redraw));
+ 							} catch (std::out_of_range& /* unused */) {
+@@ -833,6 +836,10 @@ namespace Cpu {
+ 								out += Theme::c("div_line") + (Symbols::v_line + Mv::l(1) + Mv::u(1))*graph_height + Mv::r(1) + Mv::d(1);
+ 						}
+ 					}
++					else if (graph_field == "gpu-average" and not rng::any_of(gpus, [](const auto& gpu) {
++						return gpu.supported_functions.gpu_utilization and gpu.gpu_utilization_valid;
++					}))
++						out += Theme::c("inactive_fg") + "N/A";
+ 					else
+ 						out += graphs[0](safeVal(Gpu::shared_gpu_percent, graph_field), (data_same or redraw));
+ 				else
+@@ -980,7 +987,7 @@ namespace Cpu {
+ 					continue;
+ 				out += Mv::to(b_y + ++cy, b_x + 1) + Theme::c("main_fg") + Fx::b + "GPU";
+ 				if (gpus.size() > 1) out += rjust(to_string(i), 1 + (gpus.size() > 9));
+-				if (gpus[i].supported_functions.gpu_utilization) {
++				if (gpus[i].supported_functions.gpu_utilization and gpus[i].gpu_utilization_valid) {
+ 					out += ' ';
+ 					if (b_columns > 1) {
+ 					out += gpu_meters[i](safeVal(gpus[i].gpu_percent, "gpu-totals"s).back())
+@@ -996,7 +1003,7 @@ namespace Cpu {
+ 				}
+ 				if (gpus[i].supported_functions.mem_used) {
+ 						out += Theme::c("main_fg")
+-						+ rjust(floating_humanizer(gpus[i].mem_used, true), 5);
++						+ rjust(gpus[i].mem_used < 0 ? "N/A" : floating_humanizer(gpus[i].mem_used, true), 5);
+ 				}
+ 				if (gpus[i].supported_functions.mem_total) {
+ 						out += Theme::c("inactive_fg") + '/' + Theme::c("main_fg") + ljust(floating_humanizer(gpus[i].mem_total, true), 4);
+@@ -1082,7 +1089,7 @@ namespace Gpu {
+ 			graph_up_height = single_graph ? b_height_vec[index] : (b_height_vec[index] + 1) / 2;
+ 			int graph_low_height = single_graph ? 0 : b_height_vec[index] - graph_up_height;
+ 
+-			if (gpu.supported_functions.gpu_utilization) {
++			if (gpu.supported_functions.gpu_utilization and gpu.gpu_utilization_valid) {
+ 				graph_upper = Draw::Graph{x + width - b_width - 3, graph_up_height, "cpu", safeVal(gpu.gpu_percent, "gpu-totals"s), graph_symbol, false, true}; // TODO cpu -> gpu
+             	if (not single_graph) {
+                 	graph_lower = Draw::Graph{
+@@ -1111,7 +1118,7 @@ namespace Gpu {
+ 		//* General GPU info
+ 		int rows_used = 1;
+ 		//? Gpu graph, meter & clock speed
+-		if (gpu.supported_functions.gpu_utilization) {
++		if (gpu.supported_functions.gpu_utilization and gpu.gpu_utilization_valid) {
+ 			out += Fx::ub + Mv::to(y + rows_used, x + 1) + graph_upper(safeVal(gpu.gpu_percent, "gpu-totals"s), (data_same or redraw[index]));
+ 			if (not single_graph)
+ 				out += Mv::to(y + rows_used + graph_up_height, x + 1) + graph_lower(safeVal(gpu.gpu_percent, "gpu-totals"s), (data_same or redraw[index]));
+@@ -1130,10 +1137,23 @@ namespace Gpu {
+ 			rows_used++;
+ 		}
+ 
++		if (gpu.supported_functions.gpu_utilization and not gpu.gpu_utilization_valid) {
++			out += Mv::to(b_y + rows_used, b_x + 1) + Theme::c("inactive_fg") + "GPU N/A";
++			rows_used++;
++		}
++
+ 		if (gpu.supported_functions.gpu_clock) {
+-			string clock_speed_string = to_string(gpu.gpu_clock_speed);
+-			out += Mv::to(b_y, b_x + b_width - 12) + Theme::c("div_line") + Symbols::h_line*(5-clock_speed_string.size())
+-				+ Symbols::title_left + Fx::b + Theme::c("title") + clock_speed_string + " MHz" + Fx::ub + Theme::c("div_line") + Symbols::title_right;
++			const string clock_speed_string = gpu.gpu_clock_valid ? to_string(gpu.gpu_clock_speed) + " MHz" : gpu.is_idle() ? "idle" : "-- MHz";
++			out += Mv::to(b_y, b_x + b_width - 12) + Theme::c("div_line") + Symbols::h_line*(9-clock_speed_string.size())
++				+ Symbols::title_left + Fx::b + Theme::c("title") + clock_speed_string + Fx::ub + Theme::c("div_line") + Symbols::title_right;
++		}
++
++		if (not gpu.supported_functions.gpu_utilization or not gpu.gpu_utilization_valid) {
++			const int text_width = max(0, b_x - x - 3);
++			out += Mv::to(y + 2, x + 2) + Theme::c("inactive_fg")
++				+ string("GPU load unavailable").substr(0, text_width);
++			if (gpu.mem_is_shared and gpu.supported_functions.mem_used and height > 4)
++				out += Mv::to(y + 3, x + 2) + string("Shared memory allocations").substr(0, text_width);
+ 		}
+ 
+ 		//? Power usage meter, power state
+@@ -1165,12 +1185,12 @@ namespace Gpu {
+ 					* (1 + 2*(gpu.supported_functions.mem_total and gpu.supported_functions.mem_used) + 2*gpu.supported_functions.mem_utilization);
+ 
+ 				//? Used graph, memory section header, total vram
+-				out += Theme::c("div_line") + Symbols::div_left + Symbols::h_line + Symbols::title_left + Fx::b + Theme::c("title") + "vram" + Theme::c("div_line") + Fx::ub + Symbols::title_right
+-					+  Symbols::h_line*(b_width/2-8) + Symbols::div_up + Mv::d(offset)+Mv::l(1) + Symbols::div_down + Mv::l(1)+Mv::u(1) + (Symbols::v_line + Mv::l(1)+Mv::u(1))*(offset-1) + Symbols::div_up
++				out += Theme::c("div_line") + Symbols::div_left + Symbols::h_line + Symbols::title_left + Fx::b + Theme::c("title") + (gpu.mem_is_shared ? "shmem" : "vram") + Theme::c("div_line") + Fx::ub + Symbols::title_right
++					+  Symbols::h_line*(b_width/2-8-gpu.mem_is_shared) + Symbols::div_up + Mv::d(offset)+Mv::l(1) + Symbols::div_down + Mv::l(1)+Mv::u(1) + (Symbols::v_line + Mv::l(1)+Mv::u(1))*(offset-1) + Symbols::div_up
+ 					+  Symbols::h_line + Theme::c("title") + "Used:" + Theme::c("div_line")
+ 					+  Symbols::h_line*(b_width/2+b_width%2-9-used_memory_string.size()) + Theme::c("title") + used_memory_string + Theme::c("div_line") + Symbols::h_line + Symbols::div_right
+ 					+  Mv::d(1) + Mv::l(b_width/2-1) + mem_used_graph(safeVal(gpu.gpu_percent, "gpu-vram-totals"s), (data_same or redraw[index]))
+-					+  Mv::l(b_width-3) + Mv::u(1+2*gpu.supported_functions.mem_utilization) + Theme::c("main_fg") + Fx::b + "Total:" + rjust(floating_humanizer(gpu.mem_total), b_width/2-9) + Fx::ub
++					+  Mv::l(b_width-3) + Mv::u(1+2*gpu.supported_functions.mem_utilization) + Theme::c("main_fg") + Fx::b + (gpu.mem_total_is_limit ? "Limit:" : "Total:") + rjust(floating_humanizer(gpu.mem_total), b_width/2-9) + Fx::ub
+ 					+  Mv::r(3) + rjust(to_string(safeVal(gpu.gpu_percent, "gpu-vram-totals"s).back()), 3) + '%';
+ 
+ 				//? Memory utilization
+@@ -1189,7 +1209,7 @@ namespace Gpu {
+ 				out += Theme::c("main_fg") + Mv::r(1);
+ 				if (gpu.supported_functions.mem_total)
+ 					out += "VRAM total:" + rjust(floating_humanizer(gpu.mem_total), b_width/(1 + gpu.supported_functions.mem_clock)-14);
+-				else out += "VRAM usage:" + rjust(floating_humanizer(gpu.mem_used), b_width/(1 + gpu.supported_functions.mem_clock)-14);
++				else out += string(gpu.mem_is_shared ? "Shmem used:" : "VRAM usage:") + rjust(gpu.mem_used < 0 ? "N/A" : floating_humanizer(gpu.mem_used), b_width/(1 + gpu.supported_functions.mem_clock)-14);
+ 
+ 				if (gpu.supported_functions.mem_clock)
+ 					out += "   VRAM clock:" + rjust(to_string(gpu.mem_clock_speed) + " MHz", b_width/2-13);
+@@ -1479,6 +1499,23 @@ namespace Mem {
+ 			if (cy < height - 2) out += Mv::to(y+1+cy, x+1+cx) + divider;
+ 		}
+ 
++		// Keep the RAM and swap rows intact, even beside the disk panel.
++		if (mem.show_bandwidth && mem_width >= 15) {
++			const auto room = static_cast<size_t>(mem_width - 4);
++			string label = "DRAM BW N/A";
++			if (mem.bandwidth_gbs) {
++				const auto [rd, wr] = *mem.bandwidth_gbs;
++				label = fmt::format("DRAM ~{:.1f} GB/s  R {:.1f}  W {:.1f}", rd + wr, rd, wr);
++				if (label.size() > room) label = fmt::format("~{:.1f} GB/s R{:.1f} W{:.1f}", rd + wr, rd, wr);
++				if (label.size() > room) label = fmt::format("BW ~{:.1f} GB/s", rd + wr);
++				if (label.size() > room) label = fmt::format("~{:.1f} GB/s", rd + wr);
++			}
++			if (label.size() > room) label = "DRAM BW N/A";
++			out += Mv::to(y + height - 1, x + 2) + Theme::c("mem_box") + Symbols::title_left_down
++				+ Theme::c(mem.bandwidth_gbs ? "title" : "inactive_fg") + Fx::b + label + Fx::ub
++				+ Theme::c("mem_box") + Symbols::title_right_down + Symbols::h_line * (room - label.size());
++		}
++
+ 		redraw = false;
+ 		return out + Fx::reset;
+ 	}
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index f243cef..3c8d819 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -166,6 +166,10 @@ namespace Gpu {
+ 
+ 		long long mem_total = 0;
+ 		long long mem_used = 0;
++		bool gpu_utilization_valid = true; // Qualified telemetry can become stale.
++		bool gpu_clock_valid = true; // Otherwise the clock reads "idle" at 0% load.
++		bool mem_is_shared = false;
++		bool mem_total_is_limit = false;
+ 		deque<long long> mem_utilization_percent = {0}; // TODO: properly handle GPUs that can't report some stats
+ 		long long mem_clock_speed = 0; // MHz
+ 
+@@ -177,6 +181,12 @@ namespace Gpu {
+ 
+ 		gpu_info_supported supported_functions;
+ 
++		bool is_idle() const {
++			const auto& usage = gpu_percent.at("gpu-totals");
++			return supported_functions.gpu_utilization and gpu_utilization_valid
++				and not usage.empty() and usage.back() == 0;
++		}
++
+ 		// vector<proc_info> graphics_processes = {}; // TODO
+ 		// vector<proc_info> compute_processes = {};
+ 	};
+@@ -293,6 +303,8 @@ namespace Mem {
+ 	};
+ 
+ 	struct mem_info {
++		bool show_bandwidth = false;
++		std::optional<std::array<double, 2>> bandwidth_gbs; // DRAM reads and writes, decimal GB/s
+ 		std::unordered_map<string, uint64_t> stats =
+ 			{{"used", 0}, {"available", 0}, {"cached", 0}, {"free", 0},
+ 			{"swap_total", 0}, {"swap_used", 0}, {"swap_free", 0}};
+diff --git a/src/linux/apple_bandwidth.hpp b/src/linux/apple_bandwidth.hpp
+new file mode 100644
+index 0000000..4329abc
+--- /dev/null
++++ b/src/linux/apple_bandwidth.hpp
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: Apache-2.0
++#pragma once
++
++#include <array>
++#include <charconv>
++#include <cstdint>
++#include <filesystem>
++#include <istream>
++#include <optional>
++#include <string>
++
++namespace AppleBandwidth {
++
++// Discover this independently of the GPU box and its build option.
++inline std::filesystem::path find_traffic(const std::filesystem::path& root) {
++	namespace fs = std::filesystem;
++	std::error_code ec;
++	fs::directory_iterator it(root, ec), end;
++	for (; !ec && it != end; it.increment(ec)) {
++		const auto name = it->path().filename().string();
++		if (!name.starts_with("card") || name.size() == 4 ||
++		    name.find_first_not_of("0123456789", 4) != std::string::npos) continue;
++		auto file = it->path() / "device/dram_traffic";
++		std::error_code error;
++		if (fs::is_regular_file(file, error)) return file;
++	}
++	return {};
++}
++
++struct Counters {
++	uint64_t epoch, time_ns, read_bytes, write_bytes;
++};
++
++inline std::optional<Counters> parse(std::istream& input) {
++	Counters sample{};
++	std::string token;
++	for (auto field : {&sample.epoch, &sample.time_ns, &sample.read_bytes, &sample.write_bytes}) {
++		if (!(input >> token)) return {};
++		const auto end = token.data() + token.size();
++		const auto [last, error] = std::from_chars(token.data(), end, *field);
++		if (error != std::errc{} || last != end) return {};
++	}
++	if (input >> token || input.bad() || sample.time_ns < sample.epoch) return {};
++	return sample;
++}
++
++class Monitor {
++	std::optional<Counters> previous;
++
++public:
++	// One byte/ns is one decimal GB/s. The hardware sample timestamp
++	// accounts for irregular refreshes and time away from the memory panel.
++	std::optional<std::array<double, 2>> update(std::optional<Counters> now) {
++		const auto old = previous;
++		previous = now;
++		if (!old || !now || old->epoch != now->epoch || now->time_ns <= old->time_ns ||
++		    now->read_bytes < old->read_bytes || now->write_bytes < old->write_bytes)
++			return {};
++		const double elapsed = now->time_ns - old->time_ns;
++		return std::array{(now->read_bytes - old->read_bytes) / elapsed,
++		                  (now->write_bytes - old->write_bytes) / elapsed};
++	}
++};
++
++} // namespace AppleBandwidth
+diff --git a/src/linux/aurora_drm.hpp b/src/linux/aurora_drm.hpp
+new file mode 100644
+index 0000000..00482a8
+--- /dev/null
++++ b/src/linux/aurora_drm.hpp
+@@ -0,0 +1,111 @@
++// SPDX-License-Identifier: Apache-2.0
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <charconv>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <istream>
++#include <limits>
++#include <optional>
++#include <sstream>
++#include <string>
++#include <unordered_map>
++
++namespace AuroraDrm {
++
++struct Client {
++	uint64_t id = 0;
++	std::array<std::optional<uint64_t>, 3> busy_ns;
++	std::optional<long long> resident;
++	std::optional<unsigned> clock_mhz;
++};
++
++inline std::optional<Client> parse(std::istream& input) {
++	Client client;
++	bool driver = false, id = false;
++	std::string line;
++	while (std::getline(input, line)) {
++		if (!line.starts_with("drm-")) continue;
++		std::istringstream fields(line);
++		std::string key, value, unit, extra;
++		if (!(fields >> key >> value)) continue;
++		if (key == "drm-driver:") {
++			if (driver || (value != "aurora-agx" && value != "aurora") || fields >> extra) return {};
++			driver = true;
++			continue;
++		}
++		uint64_t number;
++		const auto end = value.data() + value.size();
++		auto [last, error] = std::from_chars(value.data(), end, number);
++		if (error != std::errc{} || last != end) continue;
++		fields >> unit;
++		if (fields >> extra) continue;
++		if (key == "drm-client-id:" && unit.empty()) {
++			if (id) return {};
++			id = true;
++			client.id = number;
++		} else if (key == "drm-resident-system:") {
++			// DRM prints exact multiples in KiB/MiB and zero without a unit.
++			const int shift = unit.empty() || unit == "B" ? 0 : unit == "KiB" ? 10 :
++				unit == "MiB" ? 20 : unit == "GiB" ? 30 : -1;
++			if (shift >= 0 && number <= (uint64_t(std::numeric_limits<long long>::max()) >> shift))
++				client.resident = number << shift;
++		} else if (unit == "ns") {
++			if (key == "drm-engine-render:" || key == "drm-engine-fragment:") client.busy_ns[0] = number;
++			if (key == "drm-engine-compute:") client.busy_ns[1] = number;
++			if (key == "drm-engine-tiling:" || key == "drm-engine-vertex:") client.busy_ns[2] = number;
++		} else if (unit == "Hz" && (key == "drm-curfreq-render:" || key == "drm-curfreq-fragment:") && number <= 100'000'000'000ULL) {
++			// All engines share a clock. A gated GPU reports 0 Hz.
++			client.clock_mhz = (number + 500'000) / 1'000'000;
++		}
++	}
++	if (input.bad() || !driver || !id) return {};
++	return client;
++}
++
++using Clients = std::unordered_map<uint64_t, Client>;
++using Clock = std::chrono::steady_clock;
++
++struct Sample {
++	std::optional<long long> resident, percent;
++	std::optional<unsigned> clock_mhz;
++};
++
++class Monitor {
++	Clients previous;
++	Clock::time_point last{};
++public:
++	Sample update(Clients current, Clock::time_point now) {
++		Sample result;
++		const auto elapsed = std::chrono::duration<double, std::nano>(now - last).count();
++		std::array<double, 3> busy{};
++		bool measured = false, have_memory = !current.empty();
++		long long bytes = 0;
++		for (const auto& [id, client] : current) {
++			if (client.resident && *client.resident <= std::numeric_limits<long long>::max() - bytes)
++				bytes += *client.resident;
++			else have_memory = false;
++			result.clock_mhz = std::max(result.clock_mhz, client.clock_mhz);
++			auto old = previous.find(id);
++			if (old == previous.end()) continue;
++			for (size_t i = 0; i < busy.size(); ++i) {
++				auto a = old->second.busy_ns[i], b = client.busy_ns[i];
++				if (!a || !b || *b < *a) continue;
++				busy[i] += *b - *a;
++				measured = true;
++			}
++		}
++		// Engines may overlap. Report the busiest engine over visible clients.
++		if (measured && elapsed > 0)
++			result.percent = std::llround(std::min(100., *std::max_element(busy.begin(), busy.end()) * 100 / elapsed));
++		if (have_memory) result.resident = bytes;
++		previous = std::move(current);
++		last = now;
++		return result;
++	}
++};
++
++} // namespace AuroraDrm
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index cf16e74..6795240 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -55,9 +55,11 @@ tab-size = 4
+ #include "../btop_log.hpp"
+ #include "../btop_shared.hpp"
+ #include "../btop_tools.hpp"
++#include "apple_bandwidth.hpp"
+ 
+ #if defined(GPU_SUPPORT)
+ 	#include "agx_stats.hpp"
++	#include "aurora_drm.hpp"
+ #endif
+ 
+ #if defined(GPU_SUPPORT) && defined(INTEL_GPU_SUPPORT)
+@@ -2238,6 +2240,80 @@ namespace Gpu {
+ 	}
+ 
+ 	namespace Agx {
++		struct drm_device {
++			size_t index;
++			vector<string> nodes;
++			AuroraDrm::Monitor monitor;
++			HwmonTempSensors sensors;
++		};
++		vector<drm_device> drm_devices;
++
++		static void collect_drm(drm_device& device) {
++			AuroraDrm::Clients clients;
++			// Only read fdinfo for this card's primary and render nodes. A DRM
++			// file can have many descriptors, even across process boundaries.
++			std::error_code ec;
++			fs::directory_iterator pid(Shared::procPath, ec), end;
++			for (; !ec && pid != end; pid.increment(ec)) {
++				if (!std::isdigit(static_cast<unsigned char>(pid->path().filename().native()[0]))) continue;
++				std::error_code fd_error;
++				fs::directory_iterator fd(pid->path() / "fd", fd_error);
++				for (; !fd_error && fd != end; fd.increment(fd_error)) {
++					char target[64];
++					const auto n = readlink(fd->path().c_str(), target, sizeof(target));
++					if (n <= 0 || rng::find(device.nodes, std::string_view(target, n)) == device.nodes.end()) continue;
++					ifstream info(pid->path() / "fdinfo" / fd->path().filename());
++					if (auto client = AuroraDrm::parse(info)) clients.try_emplace(client->id, *client);
++				}
++			}
++			auto sample = device.monitor.update(std::move(clients), AuroraDrm::Clock::now());
++			auto& gpu = gpus[device.index];
++			if (sample.percent.has_value() != gpu.gpu_utilization_valid) {
++				for (size_t i = 0; i < Gpu::redraw.size(); ++i) Gpu::redraw[i] = true;
++				Cpu::redraw = true;
++			}
++			gpu.gpu_utilization_valid = sample.percent.has_value();
++			if (sample.percent) gpu.gpu_percent.at("gpu-totals").push_back(*sample.percent);
++			gpu.mem_used = sample.resident.value_or(-1);
++			if (sample.clock_mhz) gpu.supported_functions.gpu_clock = true;
++			gpu.gpu_clock_speed = sample.clock_mhz.value_or(0);
++			gpu.gpu_clock_valid = gpu.gpu_clock_speed > 0;
++			if (gpu.supported_functions.temp_info) {
++				if (auto temp = device.sensors.read_max_celsius()) gpu.temp.push_back(*temp);
++			}
++		}
++
++		static void init_drm(const fs::path& path, const string& card) {
++			drm_device device{gpus.size(), {"/dev/dri/" + card}, {}, HwmonTempSensors::discover()};
++			std::error_code ec;
++			fs::directory_iterator node(path / "drm", ec), end;
++			for (; !ec && node != end; node.increment(ec)) {
++				const auto name = node->path().filename().string();
++				if (name.starts_with("renderD")) device.nodes.push_back("/dev/dri/" + name);
++			}
++			auto& gpu = gpus.emplace_back();
++			gpu_names.resize(gpus.size());
++			gpu_names[device.index] = "Apple AGX (Aurora)";
++			gpu.supported_functions = {
++				.gpu_utilization = true, .mem_utilization = false,
++				.gpu_clock = false, .mem_clock = false,
++				.pwr_usage = false, .pwr_state = false, .temp_info = false,
++				.mem_total = false, .mem_used = true,
++				.pcie_txrx = false, .encoder_utilization = false, .decoder_utilization = false,
++			};
++			if (auto temp = device.sensors.read_max_celsius()) {
++				gpu.supported_functions.temp_info = true;
++				gpu.temp_max = 100;
++				gpu.temp = {*temp};
++			}
++			gpu.mem_is_shared = true;
++			gpu.gpu_utilization_valid = false;
++			gpu.gpu_percent.at("gpu-totals").push_back(0);
++			collect_drm(device);
++			drm_devices.push_back(std::move(device));
++			Logger::info("Aurora DRM client accounting: {}", card);
++		}
++
+ 		static auto monotonic_now_ns() -> std::int64_t {
+ 			struct timespec ts{};
+ 			clock_gettime(CLOCK_MONOTONIC, &ts);
+@@ -2262,6 +2338,11 @@ namespace Gpu {
+ 				const auto dev = entry.path() / "device";
+ 				if (std::filesystem::exists(dev / "agx_stats", ec)) {
+ 					card_devices.push_back(dev);
++				} else {
++					std::error_code error;
++					const auto driver = fs::read_symlink(dev / "driver", error).filename();
++					if (!error && (driver == "drm_aurora" || driver == "aurora"))
++						init_drm(dev, entry.path().filename().string());
+ 				}
+ 			}
+ 			std::sort(card_devices.begin(), card_devices.end());
+@@ -2288,10 +2369,7 @@ namespace Gpu {
+ 			}
+ 
+ 			device_count = static_cast<uint32_t>(devices.size());
+-			if (device_count == 0) {
+-				Logger::debug("apple agx: no agx_stats found in /sys/class/drm");
+-				return false;
+-			}
++			if (device_count == 0 && drm_devices.empty()) return false;
+ 
+ 			const auto dt_compat = slurp_file("/proc/device-tree/compatible").value_or("");
+ 			slice_offset = gpus.size();
+@@ -2303,7 +2381,7 @@ namespace Gpu {
+ 			}
+ 
+ 			initialized = true;
+-			Logger::info("Using drm/asahi agx_stats for {} Apple GPU(s)", device_count);
++			if (device_count) Logger::info("Using drm/asahi agx_stats for {} Apple GPU(s)", device_count);
+ 			Agx::collect<1>(gpus.data() + slice_offset);
+ 			return true;
+ 		}
+@@ -2311,6 +2389,7 @@ namespace Gpu {
+ 		bool shutdown() {
+ 			if (not initialized) return false;
+ 			devices.clear();
++			drm_devices.clear();
+ 			device_count = 0;
+ 			slice_offset = 0;
+ 			initialized = false;
+@@ -2319,9 +2398,12 @@ namespace Gpu {
+ 
+ 		template <bool is_init> bool collect(gpu_info* gpus_slice) {
+ 			if (not initialized) return false;
++			if (!is_init) for (auto& drm : drm_devices) collect_drm(drm);
+ 			const auto now_ns = monotonic_now_ns();
+ 			for (uint32_t i = 0; i < device_count; ++i) {
+ 				devices[i].collect_into(gpus_slice[i], gpu_pwr_total_max, is_init, now_ns);
++				gpus_slice[i].mem_is_shared = true;
++				gpus_slice[i].mem_total_is_limit = true;
+ 			}
+ 			return true;
+ 		}
+@@ -2347,13 +2429,16 @@ namespace Gpu {
+ 
+ 		//* Calculate average usage
+ 		long long avg = 0;
++		size_t utilization_count = 0;
+ 		long long mem_usage_total = 0;
+ 		long long mem_total = 0;
+ 		long long pwr_total = 0;
+ 		for (auto& gpu : gpus) {
+-			if (gpu.supported_functions.gpu_utilization)
++			if (gpu.supported_functions.gpu_utilization and gpu.gpu_utilization_valid) {
+ 				avg += gpu.gpu_percent.at("gpu-totals").back();
+-			if (gpu.supported_functions.mem_used)
++				++utilization_count;
++			}
++			if (gpu.supported_functions.mem_used and gpu.supported_functions.mem_total)
+ 				mem_usage_total += gpu.mem_used;
+ 			if (gpu.supported_functions.mem_total)
+ 				mem_total += gpu.mem_total;
+@@ -2374,7 +2459,7 @@ namespace Gpu {
+ 			}
+ 		}
+ 
+-		shared_gpu_percent.at("gpu-average").push_back(avg / gpus.size());
++		if (utilization_count > 0) shared_gpu_percent.at("gpu-average").push_back(avg / utilization_count);
+ 		if (mem_total != 0)
+ 			shared_gpu_percent.at("gpu-vram-total").push_back(static_cast<long long>(round(mem_usage_total * 100.0 / mem_total)));
+ 		if (gpu_pwr_total_max != 0)
+@@ -2461,6 +2546,15 @@ namespace Mem {
+ 		auto totalMem = get_totalMem();
+ 		auto& mem = current_mem;
+ 
++		static const bool apple = readfile("/proc/device-tree/compatible", "").starts_with("apple,");
++		if (apple) {
++			static AppleBandwidth::Monitor bandwidth;
++			static const auto traffic = AppleBandwidth::find_traffic("/sys/class/drm");
++			ifstream input(traffic);
++			mem.show_bandwidth = true;
++			mem.bandwidth_gbs = bandwidth.update(AppleBandwidth::parse(input));
++		}
++
+ 		mem.stats.at("swap_total") = 0;
+ 
+ 		//? Read ZFS ARC info from /proc/spl/kstat/zfs/arcstats
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 5a53dfd..a1b3a0e 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -18,3 +18,8 @@ target_link_libraries(btop_test libbtop_test)
+ 
+ include(GoogleTest)
+ gtest_discover_tests(btop_test)
++
++if(LINUX)
++  add_executable(aurora_test aurora.cpp)
++  add_test(NAME aurora COMMAND aurora_test)
++endif()
+diff --git a/tests/agx_gpu.cpp b/tests/agx_gpu.cpp
+index a543786..3952e38 100644
+--- a/tests/agx_gpu.cpp
++++ b/tests/agx_gpu.cpp
+@@ -462,3 +462,17 @@ TEST(agx_gpu, device_state_all_temps_unreadable_never_fabricates_zero) {
+ 	}
+ }
+ #endif
++
++#ifdef GPU_SUPPORT
++TEST(agx_gpu, clock_without_engine_samples_does_not_imply_idle) {
++	Gpu::gpu_info gpu{};
++	gpu.supported_functions.gpu_utilization = false;
++	EXPECT_FALSE(gpu.is_idle());
++	gpu.supported_functions.gpu_utilization = true;
++	EXPECT_FALSE(gpu.is_idle());
++	gpu.gpu_percent.at("gpu-totals").push_back(0);
++	EXPECT_TRUE(gpu.is_idle());
++	gpu.gpu_utilization_valid = false;
++	EXPECT_FALSE(gpu.is_idle());
++}
++#endif
+diff --git a/tests/aurora.cpp b/tests/aurora.cpp
+new file mode 100644
+index 0000000..859cfbc
+--- /dev/null
++++ b/tests/aurora.cpp
+@@ -0,0 +1,83 @@
++// SPDX-License-Identifier: Apache-2.0
++#undef NDEBUG
++#include "../src/linux/apple_bandwidth.hpp"
++#include "../src/linux/aurora_drm.hpp"
++#include <cassert>
++#include <cstdlib>
++#include <fstream>
++
++int main() {
++	using namespace AuroraDrm;
++	using namespace std::chrono_literals;
++	auto read_client = [](const char* data) {
++		std::istringstream input(data);
++		return AuroraDrm::parse(input);
++	};
++	auto a = read_client("pos: 0\ndrm-driver: aurora-agx\ndrm-client-id: 7\n"
++		"drm-engine-render: 500 ns\ndrm-engine-tiling: 100 ns\ndrm-engine-compute: 0 ns\n"
++		"drm-curfreq-render: 1620000000 Hz\ndrm-resident-system: 241104 KiB\n");
++	assert(a && a->clock_mhz == 1620 && a->resident == 241104 * 1024);
++	auto b = read_client("drm-driver: aurora\ndrm-client-id: 8\ndrm-engine-fragment: 900 ns\n"
++		"drm-engine-vertex: 200 ns\ndrm-resident-system: 49449600\n");
++	assert(b && !b->clock_mhz && b->resident == 49449600);
++	assert(!read_client("drm-driver: apple-drm\ndrm-client-id: 4\n"));
++	assert(!read_client("drm-driver: aurora-agx\ndrm-client-id: -1\n"));
++	assert(!read_client("drm-driver: aurora-agx\ndrm-client-id: 1\ndrm-client-id: 2\n"));
++	auto bad = read_client("drm-driver: aurora-agx\ndrm-client-id: 4\ndrm-engine-render: 3 ms\n"
++		"drm-resident-system: 9223372036854775807 MiB\ndrm-curfreq-render: 15 kHz\n");
++	assert(bad && !bad->resident && !bad->busy_ns[0] && !bad->clock_mhz);
++	Monitor monitor;
++	auto t = Clock::time_point{};
++	Clients clients;
++	for (auto c : {*a, *a, *b}) clients.try_emplace(c.id, c);
++	auto first = monitor.update(clients, t);
++	assert(!first.percent && first.resident == *a->resident + *b->resident);
++	*clients.at(7).busy_ns[0] += 250'000'000;
++	*clients.at(8).busy_ns[0] += 50'000'000;
++	*clients.at(7).busy_ns[2] += 200'000'000;
++	assert(monitor.update(clients, t += 500ms).percent == 60);
++	clients.erase(7);
++	assert(monitor.update(clients, t += 1s).percent == 0);
++	assert(!monitor.update({}, t += 1s).resident);
++	assert(!monitor.update(clients, t += 1s).percent);
++	clients.at(8).busy_ns = {0, {}, 0};
++	assert(!monitor.update(clients, t += 1s).percent);
++	clients.at(8).busy_ns[1] = 100;
++	clients.at(8).busy_ns[0] = 2'000'000'000;
++	assert(monitor.update(clients, t += 1s).percent == 100);
++
++	namespace fs = std::filesystem;
++	auto temp = (fs::temp_directory_path() / "btop-drm-XXXXXX").string();
++	assert(mkdtemp(temp.data()));
++	const fs::path root(temp);
++	for (const auto name : {"card", "card0-DP-1", "renderD128", "card12"}) {
++		const auto device = root / name / "device";
++		fs::create_directories(device);
++		std::ofstream(device / "dram_traffic") << "5 10 100 0\n";
++	}
++	assert(AppleBandwidth::find_traffic(root) == root / "card12/device/dram_traffic");
++	fs::remove(root / "card12/device/dram_traffic");
++	assert(AppleBandwidth::find_traffic(root).empty());
++	fs::remove_all(root);
++	assert(AppleBandwidth::find_traffic(root).empty());
++
++	AppleBandwidth::Monitor bandwidth;
++	auto sample = [&bandwidth](const char* values) {
++		std::istringstream input(values);
++		return bandwidth.update(AppleBandwidth::parse(input));
++	};
++	assert(!sample("5 10 100 0"));
++	auto rates = sample("5 500000010 125000000100 6250000000");
++	assert(rates && (*rates)[0] == 250. && (*rates)[1] == 12.5);
++	rates = sample("5 800000010 125000000100 6250000000");
++	assert(rates && !(*rates)[0] && !(*rates)[1]);
++	assert(!sample("5 800000010 125000000100 6250000001")); // repeated timestamp
++	assert(!sample("5 900000010 0 0")); // counter reset
++	assert(!sample("6 900000020 40 0")); // idle timeout or resume
++	assert(!sample(""));
++	assert(!sample("6 900000030 80 0")); // re-prime after a gap
++	assert(!sample("6 900000040 -1 0"));
++	assert(!sample("6 900000050 1 0 extra"));
++	assert(!sample("6 900000060 18446744073709551616 0"));
++	assert(!sample("6 900000070 1"));
++}
