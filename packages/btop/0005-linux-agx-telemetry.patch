@@ -1,0 +1,442 @@
+diff --git a/src/btop_shared.hpp b/src/btop_shared.hpp
+index dd835a9..0aac1b2 100644
+--- a/src/btop_shared.hpp
++++ b/src/btop_shared.hpp
+@@ -174,6 +174,7 @@ namespace Gpu {
+ 		long long mem_used = 0;
+ 		bool gpu_utilization_valid = true; // Qualified telemetry can become stale.
+ 		bool gpu_clock_valid = true; // Otherwise the clock reads "idle" at 0% load.
++		bool gpu_clock_gated = false; // Instantaneous state can differ from interval load.
+ 		bool mem_is_shared = false;
+ 		bool mem_total_is_limit = false;
+ 		deque<long long> mem_utilization_percent = {0}; // TODO: properly handle GPUs that can't report some stats
+@@ -189,6 +190,7 @@ namespace Gpu {
+ 		std::optional<ane_info> ane;
+ 
+ 		bool is_idle() const {
++			if (gpu_clock_gated) return true;
+ 			const auto& usage = gpu_percent.at("gpu-totals");
+ 			return supported_functions.gpu_utilization and gpu_utilization_valid
+ 				and not usage.empty() and usage.back() == 0;
+diff --git a/src/linux/agx_stats.hpp b/src/linux/agx_stats.hpp
+index 8b7dc00..58e9edf 100644
+--- a/src/linux/agx_stats.hpp
++++ b/src/linux/agx_stats.hpp
+@@ -21,11 +21,14 @@ tab-size = 4
+ #include <algorithm>
+ #include <array>
+ #include <charconv>
++#include <chrono>
+ #include <cmath>
+ #include <cstdint>
+ #include <filesystem>
+ #include <fstream>
++#include <limits>
+ #include <optional>
++#include <thread>
+ #include <string>
+ #include <string_view>
+ #include <utility>
+@@ -81,6 +84,7 @@ namespace Gpu::Agx {
+ 
+ 	//? Extract the trimmed value for "<key> <value>" matching at a line boundary.
+ 	inline auto line_value(std::string_view text, std::string_view key) -> std::optional<std::string_view> {
++		std::optional<std::string_view> result;
+ 		std::size_t start = 0;
+ 		while (start < text.size()) {
+ 			const std::size_t end = text.find('\n', start);
+@@ -88,13 +92,15 @@ namespace Gpu::Agx {
+ 				? text.substr(start)
+ 				: text.substr(start, end - start);
+ 			if (not line.empty() and line.back() == '\r') line.remove_suffix(1);
+-			if (line.size() > key.size() and line.starts_with(key) and line[key.size()] == ' ') {
+-				return trim_ws(line.substr(key.size() + 1));
++			if (line == key or (line.starts_with(key) and (line[key.size()] == ' ' or line[key.size()] == '\t'))) {
++				// Keep a malformed field distinct from an absent legacy field.
++				if (result) return std::string_view{};
++				result = trim_ws(line.substr(key.size()));
+ 			}
+ 			if (end == std::string_view::npos) break;
+ 			start = end + 1;
+ 		}
+-		return std::nullopt;
++		return result;
+ 	}
+ 
+ 	//? Parsed drm/asahi agx_stats snapshot (supports both Legacy G13/G14 and Qualified G17/M3 7.3 schemas).
+@@ -103,6 +109,7 @@ namespace Gpu::Agx {
+ 		std::optional<std::uint64_t> busy_ns;
+ 		std::optional<std::uint64_t> util_device_percent;
+ 		std::string utilisation_status;
++		std::string pstate_status;
+ 		std::optional<std::uint64_t> achieved_frequency_hz;
+ 		std::optional<std::uint64_t> requested_frequency_hz;
+ 		std::optional<std::uint64_t> power_mw;
+@@ -120,8 +127,17 @@ namespace Gpu::Agx {
+ 		}
+ 
+ 		[[nodiscard]] auto frequency_hz() const -> std::optional<std::uint64_t> {
+-			if (achieved_frequency_hz.has_value()) return achieved_frequency_hz;
+-			return requested_frequency_hz;
++			// Only legacy devices without a status field use the requested clock.
++			if (not pstate_status.empty() and pstate_status != "valid") return std::nullopt;
++			auto hz = achieved_frequency_hz;
++			if (not hz and pstate_status.empty()) hz = requested_frequency_hz;
++			if (not hz or *hz == 0 or *hz > 100'000'000'000ULL) return std::nullopt;
++			return hz;
++		}
++
++		[[nodiscard]] auto has_clock() const -> bool {
++			return pstate_status.empty() ? frequency_hz().has_value()
++				: pstate_status == "valid" or pstate_status == "stale" or pstate_status == "unavailable";
+ 		}
+ 	};
+ 
+@@ -134,7 +150,8 @@ namespace Gpu::Agx {
+ 		}
+ 		if (const auto v = line_value(text, "busy_ns")) sample.busy_ns = parse_u64(*v);
+ 		if (const auto v = line_value(text, "util_device_percent")) sample.util_device_percent = parse_u64(*v);
+-		if (const auto v = line_value(text, "utilisation_status")) sample.utilisation_status = std::string(*v);
++		if (const auto v = line_value(text, "utilisation_status")) sample.utilisation_status = v->empty() ? "invalid" : *v;
++		if (const auto v = line_value(text, "pstate_status")) sample.pstate_status = v->empty() ? "invalid" : *v;
+ 		if (const auto v = line_value(text, "achieved_frequency_hz")) sample.achieved_frequency_hz = parse_u64(*v);
+ 		if (const auto v = line_value(text, "requested_frequency_hz")) sample.requested_frequency_hz = parse_u64(*v);
+ 		if (const auto v = line_value(text, "power_mw")) sample.power_mw = parse_u64(*v);
+@@ -144,26 +161,31 @@ namespace Gpu::Agx {
+ 	//? Parsed drm/asahi gpu_memory ledger snapshot (in bytes).
+ 	struct MemorySample {
+ 		bool present = false;
+-		std::uint64_t user_resident = 0;
++		std::uint64_t user_bytes = 0;
+ 		std::uint64_t kernel_resident = 0;
+ 		std::uint64_t limit = 0;
+ 
+ 		[[nodiscard]] auto used_bytes() const -> std::uint64_t {
+-			return user_resident + kernel_resident;
++			return user_bytes + kernel_resident;
+ 		}
+ 	};
+ 
+ 	inline auto parse_gpu_memory(std::string_view text) -> MemorySample {
+ 		MemorySample sample{};
+-		const auto user = line_value(text, "user_resident").and_then(parse_u64);
++		// The device limit charges commitments, including nonresident user allocations.
++		auto user_field = line_value(text, "user_committed");
++		if (not user_field) user_field = line_value(text, "user_resident");
++		const auto user = user_field.and_then(parse_u64);
+ 		const auto kernel = line_value(text, "kernel_resident").and_then(parse_u64);
+-		const auto lim = line_value(text, "limit").and_then(parse_u64);
+-		if (user.has_value() or kernel.has_value()) {
+-			sample.present = true;
+-			sample.user_resident = user.value_or(0);
+-			sample.kernel_resident = kernel.value_or(0);
+-			sample.limit = lim.value_or(0);
+-		}
++		const auto limit_field = line_value(text, "limit");
++		const auto limit = limit_field ? parse_u64(*limit_field) : std::optional<std::uint64_t>{0};
++		constexpr auto max_bytes = static_cast<std::uint64_t>(std::numeric_limits<long long>::max());
++		if (not user or not kernel or not limit or *limit > max_bytes
++			or *kernel > max_bytes or *user > max_bytes - *kernel) return sample;
++		sample.present = true;
++		sample.user_bytes = *user;
++		sample.kernel_resident = *kernel;
++		sample.limit = *limit;
+ 		return sample;
+ 	}
+ 
+@@ -175,15 +197,15 @@ namespace Gpu::Agx {
+ 		std::uint64_t prev_busy_ns = 0;
+ 		std::int64_t prev_mono_ns = 0;
+ 
+-		static auto fallback_util(const StatsSample& sample) -> long long {
+-			if (sample.util_device_percent.has_value()
++		static auto fallback_util(const StatsSample& sample) -> std::optional<long long> {
++			if (sample.util_device_percent.has_value() and *sample.util_device_percent <= 100
+ 				and (sample.utilisation_status.empty() or sample.utilisation_status == "valid")) {
+-				return std::clamp(static_cast<long long>(*sample.util_device_percent), 0LL, 100LL);
++				return static_cast<long long>(*sample.util_device_percent);
+ 			}
+-			return 0LL;
++			return std::nullopt;
+ 		}
+ 
+-		auto update(const StatsSample& sample, std::int64_t mono_ns) -> long long {
++		auto update(const StatsSample& sample, std::int64_t mono_ns) -> std::optional<long long> {
+ 			if (sample.busy_ns.has_value()) {
+ 				const std::uint64_t cur_busy = *sample.busy_ns;
+ 				if (not has_prev) {
+@@ -201,6 +223,7 @@ namespace Gpu::Agx {
+ 				const std::uint64_t d_busy = cur_busy - prev_busy_ns;
+ 				prev_busy_ns = cur_busy;
+ 				prev_mono_ns = mono_ns;
++				if (d_busy >= static_cast<std::uint64_t>(dt_ns)) return 100LL;
+ 				const long long pct = static_cast<long long>(
+ 					std::llround(static_cast<double>(d_busy) * 100.0 / static_cast<double>(dt_ns)));
+ 				return std::clamp(pct, 0LL, 100LL);
+@@ -423,9 +446,28 @@ namespace Gpu::Agx {
+ 		bool has_power = false;
+ 		bool has_temp = false;
+ 
+-		void collect_into(Gpu::gpu_info& gpu, long long& pwr_total_max, bool is_init, std::int64_t mono_ns) {
+-			const auto stats_raw = slurp_file(device_dir / "agx_stats");
+-			const auto stats = stats_raw.has_value() ? parse_agx_stats(*stats_raw) : StatsSample::unsupported();
++		static constexpr int hold_ticks = 2;
++		int missing_util = 0;
++		int missing_clock = 0;
++
++		auto read_stats() const -> StatsSample {
++			// A power transition can leave the first report stale for a few ms.
++			for (int attempt = 0; ; ++attempt) {
++				const auto raw = slurp_file(device_dir / "agx_stats");
++				if (not raw) return StatsSample::unsupported();
++				auto stats = parse_agx_stats(*raw);
++				const bool stale_clock = stats.pstate_status == "stale" and stats.util_device_percent != 0;
++				const bool stale_util = stats.utilisation_status == "stale" and not stats.busy_ns;
++				if (attempt == 4 or (not stale_util and not stale_clock)) return stats;
++				std::this_thread::sleep_for(std::chrono::milliseconds(5));
++			}
++		}
++
++		void collect_into(Gpu::gpu_info& gpu, long long& pwr_total_max, bool is_init,
++			std::optional<std::int64_t> sample_time = std::nullopt) {
++			const auto stats = read_stats();
++			const auto mono_ns = sample_time.value_or(std::chrono::duration_cast<std::chrono::nanoseconds>(
++				std::chrono::steady_clock::now().time_since_epoch()).count());
+ 
+ 			const auto mem_raw = slurp_file(device_dir / "gpu_memory");
+ 			const auto mem = mem_raw.has_value() ? parse_gpu_memory(*mem_raw) : MemorySample{};
+@@ -436,7 +478,9 @@ namespace Gpu::Agx {
+ 				has_util = stats.has_utilization();
+ 				has_mem_used = mem.present;
+ 				has_mem_total = mem.present and mem.limit > 0;
+-				has_clock = stats.frequency_hz().has_value();
++				has_clock = stats.has_clock();
++				gpu.gpu_utilization_valid = false;
++				gpu.gpu_clock_valid = false;
+ 				has_power = stats.power_mw.has_value();
+ 				sampled_temp = temp_sensors.has_sensors() ? temp_sensors.read_max_celsius() : std::nullopt;
+ 				has_temp = sampled_temp.has_value();
+@@ -469,13 +513,31 @@ namespace Gpu::Agx {
+ 				}
+ 			}
+ 
++			const auto percent = busy_tracker.update(stats, mono_ns);
+ 			if (has_util) {
+-				gpu.gpu_percent.at("gpu-totals").push_back(busy_tracker.update(stats, mono_ns));
++				auto& totals = gpu.gpu_percent.at("gpu-totals");
++				if (percent) {
++					missing_util = 0;
++					totals.push_back(*percent);
++					gpu.gpu_utilization_valid = true;
++				} else if (gpu.gpu_utilization_valid and stats.utilisation_status == "stale"
++					and ++missing_util <= hold_ticks) {
++					totals.push_back(totals.back());
++				} else {
++					gpu.gpu_utilization_valid = false;
++					if (totals.empty()) totals.push_back(0);
++				}
+ 			}
+ 
+ 			if (has_clock) {
++				gpu.gpu_clock_gated = stats.pstate_status == "valid" and stats.achieved_frequency_hz == 0;
+ 				if (const auto hz = stats.frequency_hz()) {
++					missing_clock = 0;
+ 					gpu.gpu_clock_speed = static_cast<unsigned int>((*hz + 500'000ULL) / 1'000'000ULL);
++					gpu.gpu_clock_valid = true;
++				} else if (gpu.gpu_clock_valid and (percent == 0 or stats.pstate_status != "stale"
++					or ++missing_clock > hold_ticks)) {
++					gpu.gpu_clock_valid = false;
+ 				}
+ 			}
+ 
+@@ -501,7 +563,7 @@ namespace Gpu::Agx {
+ 				}
+ 			}
+ 
+-			if (has_mem_used) {
++			if (has_mem_used and mem.present) {
+ 				gpu.mem_used = static_cast<long long>(mem.used_bytes());
+ 				if (has_mem_total) {
+ 					gpu.mem_total = static_cast<long long>(mem.limit);
+diff --git a/src/linux/btop_collect.cpp b/src/linux/btop_collect.cpp
+index 7885da2..ea66c07 100644
+--- a/src/linux/btop_collect.cpp
++++ b/src/linux/btop_collect.cpp
+@@ -2366,12 +2366,6 @@ namespace Gpu {
+ 			Logger::info("Aurora DRM client accounting: {}", card);
+ 		}
+ 
+-		static auto monotonic_now_ns() -> std::int64_t {
+-			struct timespec ts{};
+-			clock_gettime(CLOCK_MONOTONIC, &ts);
+-			return static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000LL + static_cast<std::int64_t>(ts.tv_nsec);
+-		}
+-
+ 		bool init() {
+ 			if (initialized) return false;
+ 			devices.clear();
+@@ -2408,7 +2402,7 @@ namespace Gpu {
+ 				const auto mem_raw = slurp_file(dev / "gpu_memory");
+ 				const auto mem = mem_raw.has_value() ? parse_gpu_memory(*mem_raw) : MemorySample{};
+ 
+-				if (not stats.has_utilization() and not mem.present and not stats.frequency_hz().has_value()
++				if (not stats.has_utilization() and not mem.present and not stats.has_clock()
+ 					and not stats.power_mw.has_value() and not has_readable_temp) {
+ 					Logger::debug("apple agx: skipping {} — no readable metrics", dev.string());
+ 					continue;
+@@ -2451,9 +2445,13 @@ namespace Gpu {
+ 		template <bool is_init> bool collect(gpu_info* gpus_slice) {
+ 			if (not initialized) return false;
+ 			if (!is_init) for (auto& drm : drm_devices) collect_drm(drm);
+-			const auto now_ns = monotonic_now_ns();
+ 			for (uint32_t i = 0; i < device_count; ++i) {
+-				devices[i].collect_into(gpus_slice[i], gpu_pwr_total_max, is_init, now_ns);
++				const bool valid = gpus_slice[i].gpu_utilization_valid;
++				devices[i].collect_into(gpus_slice[i], gpu_pwr_total_max, is_init);
++				if (not is_init and valid != gpus_slice[i].gpu_utilization_valid) {
++					for (size_t j = 0; j < Gpu::redraw.size(); ++j) Gpu::redraw[j] = true;
++					Cpu::redraw = true;
++				}
+ 				gpus_slice[i].mem_is_shared = true;
+ 				gpus_slice[i].mem_total_is_limit = true;
+ 			}
+diff --git a/tests/agx_gpu.cpp b/tests/agx_gpu.cpp
+index 3952e38..0dd390d 100644
+--- a/tests/agx_gpu.cpp
++++ b/tests/agx_gpu.cpp
+@@ -112,7 +112,7 @@ TEST(agx_gpu, parse_bare_unsupported_and_stale) {
+ 	EXPECT_EQ(*stale.achieved_frequency_hz, 0ULL);
+ 
+ 	Gpu::Agx::BusyTracker tracker{};
+-	EXPECT_EQ(tracker.update(stale, 1'000'000'000LL), 0LL);
++	EXPECT_FALSE(tracker.update(stale, 1'000'000'000LL).has_value());
+ }
+ 
+ TEST(agx_gpu, busy_ns_delta_and_edge_cases) {
+@@ -140,7 +140,7 @@ TEST(agx_gpu, busy_ns_delta_and_edge_cases) {
+ 	//? Counter regression resets baseline safely without underflow.
+ 	Gpu::Agx::StatsSample s3{};
+ 	s3.busy_ns = 50'000'000ULL;
+-	EXPECT_EQ(tracker.update(s3, 6'500'000'000LL), 0LL);
++	EXPECT_FALSE(tracker.update(s3, 6'500'000'000LL).has_value());
+ 
+ 	//? Normal delta resumes cleanly after reset (25% over 2s).
+ 	Gpu::Agx::StatsSample s4{};
+@@ -150,7 +150,7 @@ TEST(agx_gpu, busy_ns_delta_and_edge_cases) {
+ 	//? Huge pause/suspend jump (>5 min) resets cleanly instead of smearing.
+ 	Gpu::Agx::StatsSample s5{};
+ 	s5.busy_ns = 600'000'000ULL;
+-	EXPECT_EQ(tracker.update(s5, 400'000'000'000LL), 0LL);
++	EXPECT_FALSE(tracker.update(s5, 400'000'000'000LL).has_value());
+ 
+ 	//? Fallback to util_device_percent when busy_ns disappears.
+ 	Gpu::Agx::StatsSample s6{};
+@@ -162,7 +162,7 @@ TEST(agx_gpu, busy_ns_delta_and_edge_cases) {
+ TEST(agx_gpu, parse_gpu_memory_and_limit_zero) {
+ 	constexpr std::string_view with_limit =
+ 		"user_committed 604340224\n"
+-		"user_resident 604340224\n"
++		"user_resident 104857600\n"
+ 		"kernel_resident 61603840\n"
+ 		"limit 10821194055\n"
+ 		"client_limit 8075517952\n"
+@@ -185,6 +185,29 @@ TEST(agx_gpu, parse_gpu_memory_and_limit_zero) {
+ 	EXPECT_EQ(m0.limit, 0ULL);
+ }
+ 
++TEST(agx_gpu, invalid_memory_ledger_does_not_fall_back_to_residency) {
++	for (const auto invalid : {"user_committed bogus\n", "user_committed 1\nuser_committed 2\n",
++		"user_committed 9223372036854775807\n", "limit -1\n", "limit 18446744073709551615\n"}) {
++		EXPECT_FALSE(Gpu::Agx::parse_gpu_memory(std::string(invalid) +
++			"user_resident 2\nkernel_resident 3\n").present);
++	}
++	EXPECT_FALSE(Gpu::Agx::parse_gpu_memory("user_committed 4\nlimit 10\n").present);
++}
++
++TEST(agx_gpu, qualified_clock_and_utilization_require_valid_readings) {
++	for (const auto invalid : {"pstate_status stale\n", "pstate_status unsupported\n",
++		"pstate_status valid\n", "pstate_status valid\nachieved_frequency_hz 0\n",
++		"pstate_status valid\nachieved_frequency_hz 100000000001\n",
++		"pstate_status valid\npstate_status valid\nachieved_frequency_hz 800000000\n"}) {
++		const auto stats = Gpu::Agx::parse_agx_stats(std::string(invalid) + "requested_frequency_hz 900000000\n");
++		EXPECT_FALSE(stats.frequency_hz());
++	}
++	EXPECT_FALSE(Gpu::Agx::parse_agx_stats("pstate_status unsupported\n").has_clock());
++	EXPECT_TRUE(Gpu::Agx::parse_agx_stats("pstate_status unavailable\n").has_clock());
++	Gpu::Agx::BusyTracker tracker;
++	EXPECT_FALSE(tracker.update(Gpu::Agx::parse_agx_stats("utilisation_status valid\nutil_device_percent 101\n"), 1));
++}
++
+ TEST(agx_gpu, resolve_friendly_gpu_names) {
+ 	EXPECT_EQ(Gpu::Agx::resolve_gpu_name("DRIVER=aurora\nOF_COMPATIBLE_0=apple,agx-t6000\nOF_COMPATIBLE_1=apple,agx-g13x\n"),
+ 		"Apple M1 Pro GPU");
+@@ -311,6 +334,69 @@ TEST(agx_gpu, hwmon_m4_pro_and_neo_tcmb_fallbacks_ignore_unrelated) {
+ }
+ 
+ #if defined(GPU_SUPPORT)
++TEST(agx_gpu, stale_clock_and_utilization_expire_and_recover) {
++	TempDir tmp;
++	Gpu::Agx::DeviceState state{};
++	state.device_dir = tmp.path / "gpu";
++	Gpu::gpu_info gpu{};
++	long long power = 0;
++	const auto stale = "utilisation_status stale\npstate_status stale\nrequested_frequency_hz 900000000\n";
++	const auto active = "utilisation_status valid\nutil_device_percent 42\npstate_status valid\nachieved_frequency_hz 818000000\n";
++	tmp.write("gpu/agx_stats", stale);
++	tmp.write("gpu/gpu_memory", "user_committed 200\nuser_resident 80\nkernel_resident 10\nlimit 420\n");
++	state.collect_into(gpu, power, true, 1);
++	EXPECT_TRUE(gpu.supported_functions.gpu_clock);
++	EXPECT_FALSE(gpu.gpu_clock_valid);
++	EXPECT_FALSE(gpu.gpu_utilization_valid);
++	EXPECT_FALSE(gpu.is_idle());
++	EXPECT_EQ(gpu.mem_used, 210);
++	tmp.write("gpu/gpu_memory", "user_committed 20\n");
++	tmp.write("gpu/agx_stats", active);
++	state.collect_into(gpu, power, false, 2);
++	EXPECT_EQ(gpu.mem_used, 210);
++	EXPECT_EQ(gpu.mem_total, 420);
++	tmp.write("gpu/agx_stats", stale);
++	for (int i = 3; i <= 4; ++i) {
++		state.collect_into(gpu, power, false, i);
++		EXPECT_TRUE(gpu.gpu_utilization_valid);
++		EXPECT_TRUE(gpu.gpu_clock_valid);
++		EXPECT_EQ(gpu.gpu_clock_speed, 818U);
++		EXPECT_EQ(gpu.gpu_percent.at("gpu-totals").back(), 42);
++	}
++	state.collect_into(gpu, power, false, 5);
++	EXPECT_FALSE(gpu.gpu_utilization_valid);
++	EXPECT_FALSE(gpu.gpu_clock_valid);
++	EXPECT_FALSE(gpu.is_idle());
++	tmp.write("gpu/agx_stats", active);
++	state.collect_into(gpu, power, false, 6);
++	EXPECT_TRUE(gpu.gpu_clock_valid);
++	EXPECT_TRUE(gpu.gpu_utilization_valid);
++	tmp.write("gpu/agx_stats", "utilisation_status valid\nutil_device_percent 0\npstate_status valid\nachieved_frequency_hz 0\n");
++	state.collect_into(gpu, power, false, 7);
++	EXPECT_TRUE(gpu.is_idle());
++	EXPECT_FALSE(gpu.gpu_clock_valid);
++}
++
++TEST(agx_gpu, gated_clock_does_not_erase_interval_load) {
++	TempDir tmp;
++	Gpu::Agx::DeviceState state{};
++	state.device_dir = tmp.path / "gpu";
++	Gpu::gpu_info gpu{};
++	long long power = 0;
++	tmp.write("gpu/agx_stats", "busy_ns 0\npstate_status valid\nachieved_frequency_hz 818000000\n");
++	state.collect_into(gpu, power, true, 1'000'000'000);
++	tmp.write("gpu/agx_stats", "busy_ns 80000000\npstate_status valid\nachieved_frequency_hz 0\n");
++	state.collect_into(gpu, power, false, 2'000'000'000);
++	EXPECT_TRUE(gpu.is_idle());
++	EXPECT_FALSE(gpu.gpu_clock_valid);
++	EXPECT_TRUE(gpu.gpu_utilization_valid);
++	EXPECT_EQ(gpu.gpu_percent.at("gpu-totals").back(), 8);
++	tmp.write("gpu/agx_stats", "busy_ns 160000000\npstate_status valid\nachieved_frequency_hz 818000000\n");
++	state.collect_into(gpu, power, false, 3'000'000'000);
++	EXPECT_FALSE(gpu.is_idle());
++	EXPECT_TRUE(gpu.gpu_clock_valid);
++}
++
+ TEST(agx_gpu, device_state_legacy_and_limit_zero_invariants) {
+ 	TempDir tmp;
+ 	tmp.write("gpu/agx_stats",
