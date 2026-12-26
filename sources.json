@@ -1,20 +1,14 @@
 {
   "kernel-aurora": {
     "repository": "https://github.com/aurora-silicon/linux",
-    "commit": "1ce5def3908e21552866975449f133e45f7e7183",
-    "version": "7.3.0",
-    "source_url": "https://codeload.github.com/aurora-silicon/linux/tar.gz/1ce5def3908e21552866975449f133e45f7e7183",
-    "archive_root": "linux-1ce5def3908e21552866975449f133e45f7e7183",
-    "sha256": "273f343d16ac2065d9fe7f727e559ec8dfc6b9345aac58ca855398eb0fb9fb6b",
-    "extra_sources": {
-      "apfs": {
-        "repository": "https://github.com/aurora-silicon/apfs",
-        "commit": "ceffd9e0f3ac4c07498fd773531749d392705839",
-        "source_url": "https://codeload.github.com/aurora-silicon/apfs/tar.gz/ceffd9e0f3ac4c07498fd773531749d392705839",
-        "archive_root": "apfs-ceffd9e0f3ac4c07498fd773531749d392705839",
-        "sha256": "138bf3b1863b1ee7ff0784f17e573d1835533027404510cd8df4a3a700170017"
-      }
-    }
+    "commit": "de3d42b76e4f3aaf6b47159955504a79853859b9",
+    "version": "7.4.0",
+    "source_url": "https://codeload.github.com/aurora-silicon/linux/tar.gz/de3d42b76e4f3aaf6b47159955504a79853859b9",
+    "archive_root": "linux-de3d42b76e4f3aaf6b47159955504a79853859b9",
+    "sha256": "04f7950886348d1c9a8e29658d52ed872f1a36d72fa537b76b10508f9eb2a5b0",
+    "payload_release": "7.4.0-aurora22",
+    "payload_url": "https://github.com/aurora-silicon/linux/releases/download/dist-release-7.4.0-aurora22/kernel-dist-7.4.0-aurora22.tar.xz",
+    "payload_sha256": "8c301d9dee6841405a8d73ede4d680ae0c8b30d3717b520d14f2ba459724d78d"
   },
   "aura": {
     "repository": "https://github.com/aurora-silicon/aura",
@@ -258,10 +252,10 @@
   },
   "fex-emu": {
     "repository": "https://github.com/aurora-silicon/fex",
-    "commit": "125e8f23711509a9f24ea348b34cbceaacf66ade",
-    "source_url": "https://codeload.github.com/aurora-silicon/fex/tar.gz/125e8f23711509a9f24ea348b34cbceaacf66ade",
-    "archive_root": "fex-125e8f23711509a9f24ea348b34cbceaacf66ade",
-    "sha256": "449cb923b8a7be08c96b76bbb840831189b25e0f232e88d0cd7de31e40eee98c",
+    "commit": "aa9bc3c5009a4b69dda18cac7a321c9ff74aba97",
+    "source_url": "https://codeload.github.com/aurora-silicon/fex/tar.gz/aa9bc3c5009a4b69dda18cac7a321c9ff74aba97",
+    "archive_root": "fex-aa9bc3c5009a4b69dda18cac7a321c9ff74aba97",
+    "sha256": "cfc76c3c1650b79f4422e91adc7611493df547c90f3a852fbedaede0b19e3081",
     "version": "2610",
     "extra_sources": {
       "cpp-optparse": {
@@ -427,7 +421,7 @@
   "aurora-proton": {
     "repository": "https://github.com/GloriousEggroll/proton-ge-custom",
     "commit": "01bfbf67b35418fdd705f2be09e0bfb43eece24b",
-    "fex_commit": "125e8f23711509a9f24ea348b34cbceaacf66ade",
+    "fex_commit": "aa9bc3c5009a4b69dda18cac7a321c9ff74aba97",
     "version": "11.9",
     "upstream_version": "11-9",
     "source_url": "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-9/GE-Proton11-9-aarch64.tar.gz",
@@ -477,10 +471,10 @@
         "sha256": "6d9442ead9ace3b3e4c3389bfef69f93f873305e0705e6cc60978ac895320872"
       },
       "vkd3d-proton": {
-        "source_url": "https://codeload.github.com/aurora-silicon/vkd3d-proton/tar.gz/bdbbec853205ee8f2e0cef0eb6b0170104583460",
-        "archive_file": "vkd3d-proton-bdbbec853205ee8f2e0cef0eb6b0170104583460.tar.gz",
-        "sha256": "b2d0782626ef9b0697a7b37471dd1ff2d0459bd13222d5032d88cb1d6f264103",
-        "commit": "bdbbec853205ee8f2e0cef0eb6b0170104583460"
+        "source_url": "https://codeload.github.com/HansKristian-Work/vkd3d-proton/tar.gz/bfdb811c6d7ccd8c6151f19532654b063a6631f2",
+        "archive_file": "vkd3d-proton-bfdb811c6d7ccd8c6151f19532654b063a6631f2.tar.gz",
+        "sha256": "39aa347e6164a272d64951c181152ac12b5f48d9541f4ec94f89162b75656d33",
+        "commit": "bfdb811c6d7ccd8c6151f19532654b063a6631f2"
       },
       "vkd3d-spirv-headers": {
         "source_url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/f88a2d766840fc825af1fc065977953ba1fa4a91",
@@ -489,22 +483,22 @@
         "commit": "f88a2d766840fc825af1fc065977953ba1fa4a91"
       },
       "dxil-spirv": {
-        "source_url": "https://codeload.github.com/HansKristian-Work/dxil-spirv/tar.gz/7ce4a2d2aae92fd4a078c10a59178bafa0668af0",
-        "archive_file": "dxil-spirv-7ce4a2d2aae92fd4a078c10a59178bafa0668af0.tar.gz",
-        "sha256": "94886d30708cfcd1dfd3704543a5364712d44e28d7dffccf0eaa9c1b7727a10f",
-        "commit": "7ce4a2d2aae92fd4a078c10a59178bafa0668af0"
+        "source_url": "https://codeload.github.com/HansKristian-Work/dxil-spirv/tar.gz/a781dce9b5f2dd076f419d7f98dcc2dcf5f011d5",
+        "archive_file": "dxil-spirv-a781dce9b5f2dd076f419d7f98dcc2dcf5f011d5.tar.gz",
+        "sha256": "5f46762b50f9012ce9b047cbb6e87adc5c0ec3d061736f92089fddee86b0671a",
+        "commit": "a781dce9b5f2dd076f419d7f98dcc2dcf5f011d5"
       },
       "dxil-spirv-spirv-headers": {
-        "source_url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e",
-        "archive_file": "SPIRV-Headers-f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e.tar.gz",
-        "sha256": "310e2629c52ec63e37dcb01588283a685b639d4c01522bc91b282fd3b737c581",
-        "commit": "f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e"
+        "source_url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/c63848ecf2200425511319fd8bf2c17b751e501e",
+        "archive_file": "SPIRV-Headers-c63848ecf2200425511319fd8bf2c17b751e501e.tar.gz",
+        "sha256": "e62af3ae847d3dd4b4cf87ee70a3180bd527594c9f18c20f7434224a2ab20139",
+        "commit": "c63848ecf2200425511319fd8bf2c17b751e501e"
       },
       "dxbc-spirv": {
-        "source_url": "https://codeload.github.com/doitsujin/dxbc-spirv/tar.gz/ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e",
-        "archive_file": "dxbc-spirv-ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e.tar.gz",
-        "sha256": "e18c95c4784b32e447dccc3d61d731c26103ceb8850ba5911eb8f5b1b56178a4",
-        "commit": "ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e"
+        "source_url": "https://codeload.github.com/doitsujin/dxbc-spirv/tar.gz/d82d9eaa6cab5c7277a6839f328e1b4d2f146894",
+        "archive_file": "dxbc-spirv-d82d9eaa6cab5c7277a6839f328e1b4d2f146894.tar.gz",
+        "sha256": "3ff8a9c75845a9b9f3dd0f4fdb82fdbe9d8ee24a31cc6f13473ee62945966022",
+        "commit": "d82d9eaa6cab5c7277a6839f328e1b4d2f146894"
       },
       "dxbc-spirv-spirv-headers": {
         "source_url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/c8ad050fcb29e42a2f57d9f59e97488f465c436d",
@@ -513,16 +507,16 @@
         "commit": "c8ad050fcb29e42a2f57d9f59e97488f465c436d"
       },
       "vkd3d-patches": {
-        "source_url": "https://codeload.github.com/aurora-silicon/aurora-steam-native/tar.gz/6ef14deeeb138eed85cc2fef336ddbdecd71f7dd",
-        "archive_file": "aurora-steam-native-6ef14deeeb138eed85cc2fef336ddbdecd71f7dd.tar.gz",
-        "sha256": "7e890805c956344d931e865cc2f17aee70bf3a0c76e82300d8d908b02456d2b2",
-        "commit": "6ef14deeeb138eed85cc2fef336ddbdecd71f7dd"
+        "source_url": "https://codeload.github.com/aurora-silicon/aurora-steam-native/tar.gz/44e93652cd067c9ba32f9c7c5479eaf88146ebf5",
+        "archive_file": "aurora-steam-native-44e93652cd067c9ba32f9c7c5479eaf88146ebf5.tar.gz",
+        "sha256": "b51e41e139c76912426773cbd3f3cf3a32c241556bbc043d9d25b4caa413977a",
+        "commit": "44e93652cd067c9ba32f9c7c5479eaf88146ebf5"
       },
       "dxvk": {
-        "source_url": "https://codeload.github.com/aurora-silicon/dxvk/tar.gz/c729a40ec1cd2a3546210fde7cf593be82089565",
-        "archive_file": "dxvk-c729a40ec1cd2a3546210fde7cf593be82089565.tar.gz",
-        "sha256": "a7e4183aabc95f6a04b690199c76973bf08ca362009e3412fc0d37d8a8c0cfee",
-        "commit": "c729a40ec1cd2a3546210fde7cf593be82089565"
+        "source_url": "https://codeload.github.com/doitsujin/dxvk/tar.gz/71ec7b5be6c517db39bcca4d38f38a63f6ddbc56",
+        "archive_file": "dxvk-71ec7b5be6c517db39bcca4d38f38a63f6ddbc56.tar.gz",
+        "sha256": "0fda31a927fbb52679c20051ff20b4c2d73c20ffa823e23408acf81c394e0059",
+        "commit": "71ec7b5be6c517db39bcca4d38f38a63f6ddbc56"
       },
       "dxvk-vulkan-headers": {
         "source_url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/6802bb4733b63ed5efd3adb308a6c885ef180ea1",
@@ -537,25 +531,30 @@
         "commit": "04f10f650d514df88b76d25e83db360142c7b174"
       },
       "dxvk-libdisplay-info": {
-        "source_url": "https://codeload.github.com/doitsujin/libdisplay-info/tar.gz/e31831929007a7b46c4150a43597a2ba73d0db76",
-        "archive_file": "libdisplay-info-e31831929007a7b46c4150a43597a2ba73d0db76.tar.gz",
-        "sha256": "b5ce21249c1efe5ae16fa8500dc8f62e46c36f8b4b2ac971eeb8ddb0153ce141",
-        "commit": "e31831929007a7b46c4150a43597a2ba73d0db76"
+        "source_url": "https://codeload.github.com/doitsujin/libdisplay-info/tar.gz/275e6459c7ab1ddd4b125f28d0440716e4888078",
+        "archive_file": "libdisplay-info-275e6459c7ab1ddd4b125f28d0440716e4888078.tar.gz",
+        "sha256": "c83c3e600f90a3ac98932e9259de62ad8ad3a65dd5efb1d2abcb1e4d1c8f494a",
+        "commit": "275e6459c7ab1ddd4b125f28d0440716e4888078"
       },
       "dxvk-dxbc-spirv": {
-        "source_url": "https://codeload.github.com/doitsujin/dxbc-spirv/tar.gz/2ecf5bc90a18faf8ed54d2e54f5bb973fdfc445f",
-        "archive_file": "dxbc-spirv-2ecf5bc90a18faf8ed54d2e54f5bb973fdfc445f.tar.gz",
-        "sha256": "dd9a0f1500139aceda7fa2703a95baacf5923860cad843efb6b7a3a9b7008e43",
-        "commit": "2ecf5bc90a18faf8ed54d2e54f5bb973fdfc445f"
+        "source_url": "https://codeload.github.com/doitsujin/dxbc-spirv/tar.gz/ecb8308fe03fcad695a6ebdacbef6e7f61e77484",
+        "archive_file": "dxbc-spirv-ecb8308fe03fcad695a6ebdacbef6e7f61e77484.tar.gz",
+        "sha256": "a0a4f5f6d20abe8e76f15b97631315160b050930c0a04865684c6ebc51c3d20c",
+        "commit": "ecb8308fe03fcad695a6ebdacbef6e7f61e77484"
+      },
+      "wine-yield": {
+        "source_url": "https://codeload.github.com/aurora-silicon/aurora-steam-native/tar.gz/2d597774ebbc07173ffeb28d6cefa33bab3654f1",
+        "commit": "2d597774ebbc07173ffeb28d6cefa33bab3654f1",
+        "sha256": "a69e4805bcf57c121af73530542b49698e956891587f3f93819164c3444d84b8",
+        "archive_file": "aurora-steam-native-2d597774ebbc07173ffeb28d6cefa33bab3654f1.tar.gz"
       }
     },
     "redistribute_source": false,
     "corresponding_source": {
-      "archive_file": "aurora-proton-11.9-24-source.tar",
-      "source_url": "https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-24-source.tar",
-      "sha256": "8085acca377181461c1700ee735226f72f06ddc826b2bb8fc9c78f3d71ca73ad"
-    },
-    "vkd3d_commit": "bdbbec853205ee8f2e0cef0eb6b0170104583460"
+      "archive_file": "aurora-proton-11.9-19-source.tar",
+      "source_url": "https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-19-source.tar",
+      "sha256": "0ff84d82ea4a69f8980b477ca69bf4bd42c0f40444e15b4c4def348e7fe5faf5"
+    }
   },
   "nvidia-open-aurora-dkms": {
     "repository": "https://github.com/NVIDIA/open-gpu-kernel-modules",

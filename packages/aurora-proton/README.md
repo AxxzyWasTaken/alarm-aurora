@@ -88,13 +88,12 @@ the private per-user client prefix and need no launcher migration.
 
 ## DXVK for Direct3D 8 through 11
 
-Aurora builds DXVK from `aurora-silicon/dxvk` (`33b1a491`) with the same
-llvm-mingw toolchain as vkd3d-proton. That fork includes Aurora's Borealis
-optimizations (direct swapchain present, D3D11 event-query routing and
-`GetData` flush, explicit WAR barriers and TBDR render-pass load/store
-elision, storage allocation OOM reporting) and GE's Wine-Wayland swapchain
-acquire-backpressure and HDR auto-detection fixes. The recipe applies GE's
-seven remaining active DXVK patches in upstream order on top.
+Aurora builds a modified DXVK at GE-Proton11-9's `71ec7b5b` with the same
+llvm-mingw toolchain as vkd3d-proton. The recipe applies GE's ten active
+patches in upstream order, followed by `dxvk-event-query-routing.patch`
+and `dxvk-storage-oom.patch` from aurora-steam-native. Short D3D11 event
+flushes can submit on the caller when both workers are idle. Failed D3D11
+buffer and texture storage allocations return `E_OUTOFMEMORY`.
 
 Preparation replaces only `d3d8.dll`, `d3d9.dll`, `d3d10core.dll`, `d3d11.dll`
 and `dxgi.dll` under `files/lib/wine/dxvk/aarch64-windows`. These come from
@@ -144,7 +143,7 @@ and the [DroidDeck-Proton winebuild patch](https://github.com/Droid-Deck/DroidDe
 
 ## Corresponding source
 
-The package ships `ntdll.dll`, `ntdll.so`, `winepulse.so`, `win32u.so` and `wineserver` built from Wine (LGPL-2.1-or-later),
+The package ships `ntdll.dll`, `ntdll.so`, `winepulse.so` and `win32u.so` built from Wine (LGPL-2.1-or-later),
 the matching FEX Wine libraries (`libarm64ecfex.{dll,so}`,
 `libwow64fex.{dll,so}`) built from Aurora's FEX fork and its pinned submodules,
 and `d3d12.dll`/`d3d12core.dll` built from vkd3d-proton (LGPL-2.1-or-later) with
@@ -152,19 +151,17 @@ dxil-spirv and dxbc-spirv (MIT). It also ships modified DXVK (Zlib) with
 libdisplay-info and dxbc-spirv (MIT).
 Its complete corresponding source is published next to the package as the
 release asset
-[`aurora-proton-11.9-24-source.tar`](https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-24-source.tar):
+[`aurora-proton-11.9-19-source.tar`](https://github.com/aurora-silicon/alarm-aurora/releases/download/source-cache/aurora-proton-11.9-19-source.tar):
 this recipe with every file it uses (`build-ntdll.sh`, `build-fex-wine.sh`,
 `verify-proton.py`, `arm64x.py`, `prepare-proton.py`, `wine-sve-guard.patch`,
 `wine-pulse-cap-8ch.patch`, the vendored `e813ca57` reversal) and the exact upstream inputs (Valve Wine 981e2f0b,
 GE-Proton11-9's source tree, Wine-Staging 6cc805ea, Vulkan-Docs v1.4.357
-`vk.xml`/`video.xml`, Aurora FEX 125e8f23 plus its ten pinned submodules,
-Aurora vkd3d-proton bdbbec85 with its pinned SPIRV-Headers, Vulkan-Headers,
-dxil-spirv and dxbc-spirv, Aurora DXVK c729a40e with its own header,
-libdisplay-info and dxbc-spirv pins, and the aurora-steam-native 6ef14dee tree
-with the GE-Proton11-9 Wine and graphics patches (including fast emulation
-return, yield backoff, win32u message-poll yield, and unaligned image section
-sharing), verifier, tests and ARM64X cross file (GE's patches are in GE's
-source tree),
+`vk.xml`/`video.xml`, Aurora FEX aa9bc3c5 plus its ten pinned submodules, vkd3d-proton bfdb811c with
+its pinned SPIRV-Headers, Vulkan-Headers, dxil-spirv and dxbc-spirv, DXVK
+71ec7b5b with its own header, libdisplay-info and dxbc-spirv pins, and the
+aurora-steam-native 44e93652 tree with the GE-Proton11-9 Wine and graphics
+patches, verifier and ARM64X cross file, plus 2d597774 for the yield patch
+and its tests (GE's patches are in GE's source tree),
 with a `SHA256SUMS` list. `makepkg` in the extracted directory rebuilds the
 package; it fetches only GE's binary release archive (used for ABI and thunk checks and
 downloaded by each user from GE's release page) and the pinned upstream

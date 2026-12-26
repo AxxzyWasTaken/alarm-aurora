@@ -21,15 +21,13 @@ class AuroraAudioIrqConfTests(unittest.TestCase):
             self.assertRegex(f"hw:AppleJ{board},1", pcm1_re)
             self.assertNotRegex(f"hw:AppleJ{board},0", pcm1_re)
 
-        # Headphone playback (PCM 0): MCA Macs + J616 + proven J813/J815/J873
-        for board in ("274", "313", "316", "413", "616", "813", "815", "873"):
+        # Headphone playback (PCM 0): MCA Macs + J616 + proven J813/J873
+        for board in ("274", "313", "316", "413", "616", "813", "873"):
             self.assertRegex(f"hw:AppleJ{board},0", pcm0_re)
             self.assertNotRegex(f"hw:AppleJ{board},1", pcm0_re)
 
         # Unprobed AOP/mic cards stay excluded
-        for path in (
-            "hw:AppleJ700,0", "hw:AppleJ700,1", "hw:AppleJ313Mic,0", "hw:AppleJ813Mic,0", "hw:AppleJ815Mic,0",
-        ):
+        for path in ("hw:AppleJ700,0", "hw:AppleJ700,1", "hw:AppleJ313Mic,0", "hw:AppleJ813Mic,0"):
             self.assertNotRegex(path, pcm1_re)
             self.assertNotRegex(path, pcm0_re)
 

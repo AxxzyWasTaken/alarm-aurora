@@ -353,7 +353,7 @@ class WorkflowGcpWiringTests(unittest.TestCase):
         self.assertNotIn('aurora-gcp-arm64', workflow)
         self.assertNotIn('runner.environment', workflow)
         self.assertIn('namespace-profile-linux-arm64-8x16', workflow)
-        self.assertEqual(workflow.count("vars.AURORA_NAMESPACE_ALARM_ARM64 == 'on'"), 2)
+        self.assertEqual(workflow.count("vars.AURORA_NAMESPACE_ALARM_ARM64 == 'on'"), 1)
         # Firefox needs swap, which Namespace machines refuse.
         self.assertRegex(workflow, r"AURORA_NAMESPACE_ALARM_ARM64 == 'on' &&\s+matrix\.package != 'firefox' &&")
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", workflow)
@@ -373,11 +373,9 @@ class WorkflowGcpWiringTests(unittest.TestCase):
                       {'runner_name': 'unrecognized'}, {'conclusion': 'failure'}, {'run_id': 0}):
             self.assertFalse(verify(jobs=[managed | delta]))
 
-        # Only the kernel and Mesa may also come from the 32-vCPU size.
+        # Only Mesa builds on the 32-vCPU size; the kernel did before the shared build.
         big = managed | {'labels': ['nscloud-ubuntu-24.04-arm64-32x64']}
-        kernel = workflow.split('\n  kernel:\n', 1)[1].split('\n    steps:', 1)[0]
-        self.assertIn(big['labels'][0], kernel)
-        self.assertEqual(workflow.count(big['labels'][0]), 2)
+        self.assertEqual(workflow.count(big['labels'][0]), 1)
         self.assertIn(f"(matrix.package == 'mesa-aurora' && '{big['labels'][0]}' || ", workflow)
         self.assertTrue(verify(jobs=[big]))
         for delta in ({'labels': [*big['labels'], 'self-hosted']}, {'labels': []}, {'runner_group_id': 2},

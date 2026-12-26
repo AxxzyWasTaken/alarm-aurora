@@ -28,7 +28,6 @@ jobs:
           'namespace-profile-linux-amd64-build' || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
-      kernel: ${{ steps.plan.outputs.kernel }}
       touchid: ${{ steps.plan.outputs.touchid }}
       reuse-source: ${{ steps.reuse-source.outputs.source }}
     steps:
@@ -93,8 +92,7 @@ jobs:
           # a manual run names them; track-firefox.yml dispatches that run.
           if not requested:
               names=[n for n in names if '# aurora-builder: heavy' not in Path('packages',n,'PKGBUILD').read_text().splitlines()]
-          print('kernel='+json.dumps('linux-aurora' in names))
-          print('packages='+json.dumps([name for name in names if name != 'linux-aurora']))
+          print('packages='+json.dumps(names))
           # Any change to the Touch ID stack also replaces stock libfprint and fprintd with it.
           touchid={'libfprint-aurora','fprintd-aurora','aurora-xart','aurora-touchid-rearm','aurora-sep-host-state','aurora-sep'}
           print('touchid='+json.dumps(bool(touchid.intersection(names))))
@@ -225,7 +223,7 @@ jobs:
       max-parallel: 24
       matrix:
         package: ${{ fromJSON(needs.metadata.outputs.packages) }}
-    steps: &package-steps
+    steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
@@ -256,7 +254,7 @@ jobs:
       # reuse-pr-build.py has the same list: main always builds these itself.
       - name: Restore compiler cache
         id: ccache
-        if: contains(fromJSON('["kwin-aurora","linux-aurora","mesa-aurora"]'), matrix.package)
+        if: contains(fromJSON('["kwin-aurora","mesa-aurora"]'), matrix.package)
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: cache/ccache
@@ -272,6 +270,21 @@ jobs:
           sudo fallocate -l 24G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
           free -g
           df -h "$GITHUB_WORKSPACE"
+      # aurora-silicon/linux compiles the kernel once for every distribution.
+      # makepkg checks the digest in the recipe; this checks who built it.
+      - name: Verify the shared kernel build
+        if: matrix.package == 'linux-aurora'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url=$(jq -er '."kernel-aurora".payload_url' sources.json)
+          sha256=$(jq -er '."kernel-aurora".payload_sha256' sources.json)
+          archive=$RUNNER_TEMP/${url##*/}
+          curl -fsSL --retry 3 -o "$archive" "$url"
+          printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
+          gh attestation verify "$archive" --repo aurora-silicon/linux --source-ref refs/heads/main \
+            --signer-workflow aurora-silicon/linux/.github/workflows/kernel-dist.yml --deny-self-hosted-runners
       - name: Build package in signed ALARM root filesystem
         if: steps.reuse.outputs.reused != 'true' && matrix.package != 'mesa-aurora-fex-guest' && matrix.package != 'aurora-flatpak-gl' && matrix.package != 'aurora-flatpak-gl-x86_64'
         run: |
@@ -281,10 +294,9 @@ jobs:
           ccache_args=()
           ccache_size=
           case '${{ matrix.package }}' in
-            linux-aurora) ccache_size=5G ;;
             mesa-aurora) ccache_size=2G ;;
-            # The kernel recipe and Meson call ccache themselves. KWin gets
-            # Arch's links to it first in PATH, which ci-build-package passes on.
+            # Meson calls ccache itself. KWin gets Arch's links to it first in
+            # PATH, which ci-build-package passes on.
             kwin-aurora)
               ccache_size=1G
               ccache_args=(-e PATH=/usr/lib/ccache/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin)
@@ -382,7 +394,6 @@ jobs:
           compression-level: 0
           path: |
             out/packages/*.pkg.tar.*
-            out/container/tmp/package-build/src/linux-*/build/base/.config
             build.log
             out/graphics-upgrade/*.txt
             out/graphics-upgrade/*.sha256
@@ -416,30 +427,5 @@ jobs:
             out/upower-upgrade/
             out/networkmanager-upgrade/
             out/gnome-settings-daemon-upgrade/
-            out/container/tmp/package-build/src/linux-*/build/base/.config
           include-hidden-files: true
           retention-days: 14
-
-  kernel:
-    name: build (${{ matrix.package }})
-    needs: metadata
-    if: needs.metadata.outputs.kernel == 'true'
-    runs-on: >-
-      ${{ vars.AURORA_UBICLOUD_ARM64 == 'on' && github.repository == 'aurora-silicon/alarm-aurora' &&
-          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
-           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && github.actor != 'dependabot[bot]')) &&
-          'ubicloud-standard-30-arm' ||
-          vars.AURORA_NAMESPACE_CI == 'on' && vars.AURORA_NAMESPACE_ALARM_ARM64 == 'on' &&
-          github.repository == 'aurora-silicon/alarm-aurora' &&
-          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
-           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User' && github.actor != 'dependabot[bot]')) &&
-          'nscloud-ubuntu-24.04-arm64-32x64' || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 360
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    strategy:
-      matrix:
-        package: [linux-aurora]
-    steps: *package-steps

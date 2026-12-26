@@ -200,7 +200,7 @@ class ReuseTests(unittest.TestCase):
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         text = (ROOT / '.github/workflows/packages.yml').read_text()
-        steps = text.split('    steps: &package-steps\n', 1)[1].split('\n  kernel:\n', 1)[0]
+        steps = text.split('package: ${{ fromJSON(needs.metadata.outputs.packages) }}\n    steps:\n', 1)[1]
         self.steps = ('\n' + steps).split('\n      - ')[1:]
 
     def step(self, marker):

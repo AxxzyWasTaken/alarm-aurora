@@ -39,7 +39,7 @@ pac() {
 # package() lines, so the recipe's layout is the one the updater reads.
 recipe=/src/packages/linux-aurora/PKGBUILD
 # shellcheck disable=SC2016 # the recipe's own lines, matched literally
-dtbs_line=$(grep -E '^  install -Dt "\$modulesdir/dtbs" ' "$recipe")
+dtbs_line=$(grep -E '^  install -Dm644 -t "\$modulesdir/dtbs" dtb/apple/' "$recipe")
 # shellcheck disable=SC2016
 abi_line=$(grep -E '^  install -m644 "\$srcdir/dtb-abi" "\$modulesdir/dtb-abi"$' "$recipe")
 fixtures=/tmp/stage2-fixtures
@@ -64,8 +64,8 @@ source=(dtb-abi t8112-j413.dtb)
 sha256sums=(SKIP SKIP)
 package() {
   local modulesdir="\$pkgdir/usr/lib/modules/$release"
-  local O="\$srcdir/o"
-  install -Dm644 "\$srcdir/t8112-j413.dtb" "\$O/arch/arm64/boot/dts/apple/t8112-j413.dtb"
+  cd "\$srcdir"
+  install -Dm644 t8112-j413.dtb dtb/apple/t8112-j413.dtb
   printf 'fixture-%s' "$name" | install -Dm644 /dev/stdin "\$modulesdir/vmlinuz"
 $dtbs_line
 $abi_line

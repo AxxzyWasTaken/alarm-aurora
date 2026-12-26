@@ -1,30 +1,26 @@
 # AArch64 Apple Silicon (Aurora Silicon)
 # Based on the asahi-alarm linux-asahi package by Jos Dehaes and Matthias Kurz.
 #
-# This repository pins the shared Aurora kernel, configuration and DTBs.
-# Source/build validation is separate from device installation qualification.
+# aurora-silicon/linux compiles the kernel once for every distribution
+# (.github/workflows/kernel-dist.yml there). This recipe packages that build:
+# uname -r, the modules and their signatures are the same on each of them.
 
-_auroraver=7.3.0
-_aurorarel=1
-pkgrel=100
+_auroraver=7.4.0
+_aurorarel=22
+pkgrel=1
 
-# Immutable pin on aurora-silicon/linux main. Every bump is a
-# PR that moves _commit; its cold-boot qualification is recorded in
-# the PR's attached qualification evidence before channel publication.
-_commit=1ce5def3908e21552866975449f133e45f7e7183
-_sha256=273f343d16ac2065d9fe7f727e559ec8dfc6b9345aac58ca855398eb0fb9fb6b
-
-# APFS (aurora-silicon/apfs kmod/) is built with this kernel and installed
-# with its modules, so modules_install signs it with this build's key and
-# 'modprobe apfs' works on a stock install. A module built against the headers
-# later would not carry that signature. Move the pin with the apfs repository.
-_apfs_commit=ceffd9e0f3ac4c07498fd773531749d392705839
-_apfs_sha256=138bf3b1863b1ee7ff0784f17e573d1835533027404510cd8df4a3a700170017
+# The published build: dist-release-<version>-aurora<N>, made from this commit on
+# aurora-silicon/linux (a release branch). Every bump is a PR that moves these values; its
+# cold-boot qualification is recorded in the PR's attached qualification
+# evidence before channel publication.
+_commit=de3d42b76e4f3aaf6b47159955504a79853859b9
+_sha256=8c301d9dee6841405a8d73ede4d680ae0c8b30d3717b520d14f2ba459724d78d
+_release=${_auroraver/rc/-rc}-aurora${_aurorarel}
 
 # 1 with a kernel pin whose configuration resolves CONFIG_ARM64_CTXR_EXECMEM=y
 # (aurora-silicon/linux#985), which keeps every kernel code page inside the
 # CTXR window an aura without the monitor moves the kernel into. The package
-# then provides aurora-ctxr-execmem, which that aura requires. prepare() checks it.
+# then provides aurora-ctxr-execmem, which that aura requires. build() checks it.
 _ctxr_execmem=1
 _ctxr_provides=()
 if (( _ctxr_execmem )); then _ctxr_provides=('aurora-ctxr-execmem'); fi
@@ -43,7 +39,9 @@ if (( _ctxr_execmem )); then _ctxr_provides=('aurora-ctxr-execmem'); fi
 # needs aura/pull/544; b18 in turn hands the DCP over with a byte-sized OSLog
 # buffer that only kernels with linux#3689 accept. 1.0.0b19: Aurora Nightly
 # 2026-12-03 trio (aura#652, incl. #650 ANS cold-start fix on J713).
-_aura_version=1.0.0b19
+# 1.0.0b23.1: the release this kernel is tested with; the M5 Ultra's device
+# tree (linux#7682) loses a monitor port under anything before 1.0.0b18.
+_aura_version=1.0.0b23.1
 
 # The DT ABI generation this kernel's trees use and need (dtb-abi, installed as
 # /usr/lib/modules/<release>/dtb-abi). update-m1n1 refuses to put newer-
@@ -52,8 +50,7 @@ _aura_version=1.0.0b19
 # only when the trees stop working with older kernels.
 
 pkgbase=linux-aurora
-_srcname=linux-${_commit}
-_kernelname=${pkgbase#linux}
+_srcname=kernel-dist-${_release}
 _desc="AArch64 Apple Silicon (Aurora kernel)"
 pkgver="${_auroraver}.aurora${_aurorarel}"
 arch=('aarch64')
@@ -61,198 +58,34 @@ groups=('aurora-platform-apple-silicon')
 url="https://github.com/aurora-silicon/linux"
 license=('GPL2')
 
-makedepends=(
-  base-devel bc dtc kmod libelf pahole cpio perl rustup clang llvm lld
-  tar xz xmlto python git patch ccache
-)
+makedepends=(kmod xz)
 options=('!strip')
-source=(validate-config.py "linux-${_commit}.tar.gz::https://codeload.github.com/aurora-silicon/linux/tar.gz/${_commit}"
-        "apfs-${_apfs_commit}.tar.gz::https://codeload.github.com/aurora-silicon/apfs/tar.gz/${_apfs_commit}"
-        rust-toolchain.toml bindgen-kernel.py config 50-aurora-user4k.cfg aurora-userpages.hook
-        dtb-abi)
-sha256sums=('534214d07ad388822b3d7ca2b63efce988c1424131329775479ebbd7552715b0'
-            "$_sha256"
-            "$_apfs_sha256"
-            'a0a3b04e699d24a2852bd29aea876b51a92a1b4600c6ce05859979ffc66198ce'
-            '84a03d5fea19cae243c89f50c1736c639622d25d4d1de8d7d53ebd8f603c0f62'
-            'b40ccc4d6c6a1b1f8e4a374cef5093e71aea11e2c1ef94d9ca816c1a563a1dbe'
+source=("kernel-dist-${_release}.tar.xz::https://github.com/aurora-silicon/linux/releases/download/dist-release-${_release}/kernel-dist-${_release}.tar.xz"
+        required-config 48-aurora-lsm.cfg 50-aurora-user4k.cfg aurora-userpages.hook dtb-abi)
+sha256sums=("$_sha256"
+            '3e75d2cfc54c546694329170012a9922b4903e803a98822efa9ba9c6c253addf'
+            '19bc7a7443e87f42cfe315f29ad9b131f59be4eba02061632c07331a85dcd131'
             '26293576b6b9091cc8a725a85326b945f32fc87127878c8704d2f3927d58bd69'
             '85455ba75cdbb6ffbe90871154100f1d2bc271ec18071b5b98acf5bc7b1ec6b6'
             '4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865')
 
-
-# Kbuild takes ARCH literally and knows arm64, not aarch64.
-export ARCH=arm64
-export KBUILD_BUILD_HOST=archlinux
-export KBUILD_BUILD_USER=$pkgbase
-export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
-
-# Kbuild assigns BINDGEN itself, so an environment-only value is ignored.
-# Supply the wrapper and its real tool in every makepkg phase, not just prepare.
-# When CCACHE_DIR is set, pass single-word ccache symlinks for CC/HOSTCC/HOSTCXX
-# because multi-word HOSTCC ("ccache clang") breaks rust/Makefile's -Clinker=$(HOSTCC).
-_make() {
-  local -a ccache_args=()
-  if [[ -n "${CCACHE_DIR:-}" ]] && command -v ccache >/dev/null; then
-    local ccache_bin="$srcdir/ccache-bin"
-    local ccache_exe
-    ccache_exe="$(command -v ccache)"
-    mkdir -p "$ccache_bin"
-    ln -sfn "$ccache_exe" "$ccache_bin/clang"
-    ln -sfn "$ccache_exe" "$ccache_bin/clang++"
-    ccache_args=(
-      CC="$ccache_bin/clang"
-      HOSTCC="$ccache_bin/clang"
-      HOSTCXX="$ccache_bin/clang++"
-    )
-  fi
-  AURORA_BINDGEN_REAL="$srcdir/private-bindgen/rust-bindgen-0.73.2/target/release/bindgen" \
-    RUSTFMT="$(rustup which --toolchain stable rustfmt)" \
-    LIBCLANG_PATH="${AURORA_LIBCLANG_PATH:-/usr/lib}" \
-    RUSTUP_TOOLCHAIN=stable make LLVM="${AURORA_LLVM:-1}" \
-    "${ccache_args[@]}" \
-    BINDGEN="$srcdir/bindgen-kernel.py" LOCALVERSION= "$@"
-}
-
-_check_kernelrelease() {
-  [[ $1 == *-ARCH ]] || {
-    echo "Kernel release must end in -ARCH for boot-bundle DTB discovery: $1" >&2
-    return 1
-  }
-}
-
-# IMA initializes before a module can supply the guest's MMIO TIS
-# driver. EFI Secure Boot selects the policy that measures module loads.
-# The secure UKI sets kernel.kexec_load_disabled through proc sysctl
-# and requests translated DMA. The shared fragment checks DART and lockdown.
-_check_attestation_config() {
-  local option
-  local required=(
-    EFI EFI_STUB PROC_FS SYSCTL IOMMU_DMA
-    TCG_TPM TCG_TIS SECURITYFS MODULE_SIG MODULE_SIG_ALL KEXEC_SIG
-    IMA IMA_ARCH_POLICY IMA_SECURE_AND_OR_TRUSTED_BOOT IMA_NG_TEMPLATE
-    IMA_DEFAULT_HASH_SHA256 IMA_READ_POLICY
-  )
-  for option in "${required[@]}"; do
-    grep -qx "CONFIG_${option}=y" "$1" || {
-      echo "linux-aurora requires built-in CONFIG_${option}" >&2; return 1;
-    }
-  done
-  grep -qx 'CONFIG_IMA_MEASURE_PCR_IDX=10' "$1" || {
-    echo "linux-aurora requires IMA measurements in PCR 10" >&2; return 1;
-  }
-}
-
-prepare() {
-  # Rename the extracted tree to a commit-invariant directory so Kbuild's
-  # realpath-based abs_srctree and -fmacro-prefix-map=$(srcroot)/= stay
-  # stable across kernel commit bumps (a symlink would be resolved by make).
-  if [[ -d "$srcdir/$_srcname" ]]; then
-    rm -rf "${srcdir:?}/linux-aurora"
-    mv "$srcdir/$_srcname" "$srcdir/linux-aurora"
-  fi
-  cd "$srcdir/linux-aurora"
-
-  echo "Setting version..."
-  echo "-$_aurorarel-$pkgrel" > localversion.10-pkgrel
-
-  local src
-  for src in "${source[@]}"; do
-    src="${src%%::*}"
-    src="${src##*/}"
-    [[ $src = *.patch ]] || continue
-    echo "Applying patch $src..."
-    patch -Np1 < "../$src"
-  done
-
-  echo "Selecting the Rust toolchain (current stable)..."
-  cp ../rust-toolchain.toml .
-
-  export LLVM="${AURORA_LLVM:-1}"
-  # Follow the current stable release; the kernel's own minimum (scripts/min-tool-version.sh)
-  # is checked below with `make rustavailable`, so a too-old toolchain stops here.
-  rustup toolchain install stable --profile minimal --component rustfmt --component rust-src
-  RUSTUP_TOOLCHAIN=stable RUSTFMT="$(rustup which --toolchain stable rustfmt)" \
-    python3 tools/aurora-bindgen/build.py --output-dir "$srcdir/private-bindgen"
-  export AURORA_BINDGEN_REAL="$srcdir/private-bindgen/rust-bindgen-0.73.2/target/release/bindgen"
-  export RUSTUP_TOOLCHAIN=stable
-  _make rustavailable
-  mkdir -p build/base
-  # The full distribution configuration (resolved against this pin) is the
-  # base; the source-pinned asahi.config owns shared Apple hardware settings.
-  cp ../config build/base/.config
-  scripts/kconfig/merge_config.sh -m -O "$PWD/build/base" build/base/.config arch/arm64/configs/asahi.config
-  # Keep shared kexec support: apple_piodma_lock_transition() in
-  # pcie-apple-piodma-diag.c acquires the kernel kexec blocker before Neo radio
-  # admission retains DMA/firmware ownership. Both kexec
-  # load APIs and execution reject while that blocker is held.
-  # Keep config's -ARCH suffix: omarchy-mac-boot and update-m1n1 discover
-  # device trees under /lib/modules/*-ARCH.
-  scripts/config --file build/base/.config --set-str LOCALVERSION '-ARCH' --disable LOCALVERSION_AUTO
-  _make O="$PWD/build/base" olddefconfig
-  python3 ../validate-config.py arch/arm64/configs/asahi.config build/base/.config
-  local ctxr=0
-  if grep -qx 'CONFIG_ARM64_CTXR_EXECMEM=y' build/base/.config; then ctxr=1; fi
-  if (( ctxr != _ctxr_execmem )); then
-    echo "linux-aurora: set _ctxr_execmem=$ctxr, which this pin's configuration resolves to" >&2
-    return 1
-  fi
-  grep -qx 'CONFIG_RUST=y' build/base/.config || {
-    echo 'linux-aurora requires Rust drivers; toolchain/configuration disabled CONFIG_RUST' >&2; return 1;
-  }
-  # Desktop images need LUKS root unlock, Bluetooth, a firewall, removable
-  # exFAT media and generic HID input.
-  local option
-  for option in DM_CRYPT DM_INTEGRITY BT NF_TABLES EXFAT_FS HID_GENERIC; do
-    grep -Eqx "CONFIG_${option}=[ym]" build/base/.config || {
-      echo "linux-aurora requires CONFIG_${option} (y or m)" >&2; return 1;
-    }
-  done
-  _check_attestation_config build/base/.config || return 1
-  # aurora-firmware loads xhci-pci once the vendor firmware its ASMedia loader
-  # requests is reachable; built in, the driver probes before that and fails.
-  # USB_XHCI_PCI has no prompt and follows USB_XHCI_HCD, so the core is a module too.
-  grep -qx 'CONFIG_USB_XHCI_PCI=m' build/base/.config || {
-    echo 'linux-aurora requires CONFIG_USB_XHCI_PCI=m: aurora-firmware loads it after the firmware handoff' >&2
-    return 1
-  }
-  grep -qx 'CONFIG_SCHED_CLASS_EXT=y' build/base/.config || {
-    echo 'linux-aurora requires CONFIG_SCHED_CLASS_EXT=y for userspace sched_ext schedulers' >&2
-    return 1
-  }
-  # Apple N1 radios (T6050 and the J813/J873 transport): a pin whose source
-  # defines their drivers must build them, or those Macs ship with no Wi-Fi or
-  # Bluetooth. This catches a shared fragment that omits them.
-  for option in APPLE_CENTAURI APPLE_CENTAURI_T6050 APPLE_CENTAURI_T6050_WIFI BT_CENTAURI BT_HCICENTAURI; do
-    grep -rqx --include='Kconfig*' "config ${option}" drivers || continue
-    grep -Eqx "CONFIG_${option}=[ym]" build/base/.config || {
-      echo "linux-aurora requires CONFIG_${option} (y or m): this pin's source has the driver" >&2; return 1;
-    }
-  done
-  local _jobs="${OMARCHY_BUILD_JOBS:-$(nproc)}"
-  echo "Kernel build parallelism: $_jobs jobs (nproc=$(nproc))"
-  _make O="$PWD/build/base" -j"$_jobs" prepare
-  _make -s O="$PWD/build/base" kernelrelease > build/base/version
-
-  _check_kernelrelease "$(<build/base/version)"
-  echo "Prepared $pkgbase version $(<build/base/version)"
-}
-
 build() {
-  cd "$srcdir/linux-aurora"
-  local _jobs="${OMARCHY_BUILD_JOBS:-$(nproc)}"
-  echo "Kernel build parallelism: $_jobs jobs (nproc=$(nproc))"
-  echo "Building base..."
-  export LLVM="${AURORA_LLVM:-1}" RUSTUP_TOOLCHAIN=stable
-  export AURORA_BINDGEN_REAL="$srcdir/private-bindgen/rust-bindgen-0.73.2/target/release/bindgen"
-  _make O="$PWD/build/base" -j"$_jobs" Image modules dtbs
-  echo "Building apfs..."
-  # kmod/Makefile builds the Rust engine with cargo (crates from Cargo.lock),
-  # then links it with the C glue against this tree.
-  _make -C "$srcdir/apfs-$_apfs_commit/kmod" KDIR="$PWD/build/base" \
-    -j"$_jobs" modules
-  # The launcher includes this tree's prctl.h, so its numbers match the kernel.
-  make -C tools/aurora-userpages
+  cd "$srcdir/$_srcname"
+  # The archive is the build of the pinned commit, and has the release this version names.
+  [[ $(<source.commit) == "$_commit" && $(<kernel.release) == "$_release" ]] || {
+    echo "linux-aurora: the archive holds $(<kernel.release) from $(<source.commit)" >&2; return 1;
+  }
+  # Options the images, the initramfs and the attestation of this distribution rely on.
+  local missing
+  missing=$(grep -vxF -f config "$srcdir/required-config") || true
+  [[ -z $missing ]] || { printf 'linux-aurora requires:\n%s\n' "$missing" >&2; return 1; }
+  local ctxr=0
+  if grep -qx 'CONFIG_ARM64_CTXR_EXECMEM=y' config; then ctxr=1; fi
+  if (( ctxr != _ctxr_execmem )); then
+    echo "linux-aurora: set _ctxr_execmem=$ctxr, which this build's configuration has" >&2
+    return 1
+  fi
+  make -C aurora-userpages/tools/aurora-userpages
 }
 
 _package_kernel() {
@@ -276,149 +109,63 @@ _package_kernel() {
   # speaks only 1 and 2 and crash-loops against this kernel.
   # linux#3212 speaker mux grant: speakerguardd-v2 before eccb71c2 (-19) fails
   # the switch test and leaves speakers muted at the floor.
-  # From this kernel on, the driver offers HDR only where the panel has it. An
-  # older KWin with a saved HDR setting then loses its brightness keys.
-  conflicts=(linux-asahi 'aurora-fido<0.2.0-2' 'kwin-aurora<6.8.4.aurora1-8' 'speakerguardd-v2<1.0.0alpha.2-19')
+  # drm/aurora drives M3 and newer GPUs; older Mesa does not find them under it.
+  conflicts=(linux-asahi 'aurora-fido<0.2.0-2' 'speakerguardd-v2<1.0.0alpha.2-19'
+             'mesa-aurora<1:27.0.0_devel.202612200109' 'vulkan-aurora<1:27.0.0_devel.202612200109'
+             'kwin-aurora<6.8.4.aurora1-8')
 
-  local kernver="$(<$O/version)"
-  local modulesdir="$pkgdir/usr/lib/modules/$kernver"
-
-  echo "Installing boot image..."
-  # systemd expects to find the kernel here to allow hibernation
-  # https://github.com/systemd/systemd/commit/edda44605f06a41fb86b7ab8128dcf99161d2344
-  install -Dm644 "$O"/arch/arm64/boot/Image "$modulesdir/vmlinuz"
-  install -m644 "$O/.config" "$modulesdir/config"
-
-  # Used by mkinitcpio to name the kernel
-  echo "$1" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
+  cd "$srcdir/$_srcname"
+  local modulesdir="$pkgdir/usr/lib/modules/$_release"
 
   echo "Installing modules..."
-  local _jobs="${OMARCHY_BUILD_JOBS:-$(nproc)}"
-  _make O="$O" -j"$_jobs" INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 modules_install
-  _make -C "$O" M="$srcdir/apfs-$_apfs_commit/kmod" -j"$_jobs" INSTALL_MOD_PATH="$pkgdir/usr" \
-    INSTALL_MOD_DIR=extra INSTALL_MOD_STRIP=1 modules_install
-  depmod -ae -F "$O/System.map" -b "$pkgdir/usr" "$kernver"
-  # Signed like the in-tree modules, or the lockdown refuses it, and indexed in modules.dep.
+  install -d "$pkgdir/usr/lib/modules"
+  cp -a --no-preserve=ownership "lib/modules/$_release" "$modulesdir"
+  # The lockdown refuses a module without the build's signature.
   local apfs="$modulesdir/extra/apfs.ko"
   [[ -f $apfs ]] && tail -c 28 "$apfs" | grep -q '~Module signature appended~' || {
     echo "linux-aurora: apfs.ko missing or unsigned" >&2; return 1;
   }
+  depmod -ae -F System.map -b "$pkgdir/usr" "$_release"
   grep -qE '(^|/)extra/apfs\.ko:' "$modulesdir/modules.dep" || {
     echo "linux-aurora: extra/apfs.ko missing from modules.dep" >&2; return 1;
   }
 
+  echo "Installing boot image..."
+  # systemd expects to find the kernel here to allow hibernation
+  # https://github.com/systemd/systemd/commit/edda44605f06a41fb86b7ab8128dcf99161d2344
+  install -Dm644 Image "$modulesdir/vmlinuz"
+  install -m644 config "$modulesdir/config"
+
+  # Used by mkinitcpio to name the kernel
+  echo "$1" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
+
   echo "Installing device trees..."
-  install -Dt "$modulesdir/dtbs" "$O"/arch/arm64/boot/dts/apple/*.dtb
+  install -Dm644 -t "$modulesdir/dtbs" dtb/apple/*.dtb
   install -m644 "$srcdir/dtb-abi" "$modulesdir/dtb-abi"
 
-  # remove build and source links
-  rm -f "$modulesdir"/{source,build}
+  # The shared kernel starts SELinux when nothing selects a security module.
+  # aurora-boot's GRUB hook runs for the new vmlinuz, after this file is there.
+  install -Dm644 "$srcdir/48-aurora-lsm.cfg" "$pkgdir/etc/default/grub.d/48-aurora-lsm.cfg"
 }
 
 _package() {
-  cd "$srcdir/linux-aurora"
-  export O="$PWD/build/base"
   _package_kernel "$pkgbase"
 }
 
 _package-headers() {
   pkgdesc="Headers and scripts for building modules for the $pkgdesc kernel"
-  depends=(pahole)
+  # The kernel is built with clang, and DKMS calls clang for it: gcc rejects
+  # flags of this configuration.
+  depends=(pahole clang llvm lld)
   provides=(linux-asahi-headers=${pkgver})
   conflicts=(linux-asahi-headers)
 
-  KARCH=arm64
-
-  cd "$srcdir/linux-aurora"
-  O=build/base
-  local builddir="$pkgdir/usr/lib/modules/$(<${O}/version)/build"
-
-  echo "Installing build files..."
-  install -Dt "$builddir" -m644 $O/.config Makefile $O/Module.symvers $O/System.map \
-    localversion.* $O/version $O/vmlinux
-  install -Dt "$builddir/kernel" -m644 kernel/Makefile
-  cp -t "$builddir" -a scripts $O/scripts
-
-  # required when STACK_VALIDATION is enabled
-  #install -Dt "$builddir/tools/objtool" tools/objtool/objtool
-
-  # required when DEBUG_INFO_BTF_MODULES is enabled
-  if grep -qx 'CONFIG_DEBUG_INFO_BTF=y' "$O/.config"; then
-    [[ -x $O/tools/bpf/resolve_btfids/resolve_btfids ]] || {
-      echo 'BTF is enabled but resolve_btfids was not built' >&2; return 1;
-    }
-    install -Dt "$builddir/tools/bpf/resolve_btfids" "$O/tools/bpf/resolve_btfids/resolve_btfids"
-  fi
-
-  echo "Installing headers..."
-  cp -t "$builddir" -a include $O/include
-
-  install -Dt "${builddir}/arch/${KARCH}" -m644 arch/${KARCH}/Makefile
-  install -Dt "${builddir}/arch/${KARCH}/kernel" -m644 $O/arch/${KARCH}/kernel/asm-offsets.s
-  cp -t "${builddir}/arch/${KARCH}" -a arch/${KARCH}/include $O/arch/${KARCH}/include
-
-  install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
-  install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
-
-  # https://bugs.archlinux.org/task/13146
-  install -Dt "$builddir/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
-
-  # https://bugs.archlinux.org/task/20402
-  install -Dt "$builddir/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
-  install -Dt "$builddir/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
-  install -Dt "$builddir/drivers/media/tuners" -m644 drivers/media/tuners/*.h
-
-  # https://bugs.archlinux.org/task/71392
-  install -Dt "$builddir/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
-
-  echo "Installing KConfig files..."
-  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
-
-  echo "Installing unstripped VDSO..."
-  _make O="$O" INSTALL_MOD_PATH="$pkgdir/usr" vdso_install link=
-
-  echo "Removing unneeded architectures..."
-  local arch
-  for arch in "$builddir"/arch/*/; do
-    [[ $arch = */${KARCH}/ ]] && continue
-    echo "Removing $(basename "$arch")"
-    rm -r "$arch"
-  done
-
-  echo "Removing documentation..."
-  rm -r "$builddir/Documentation"
-
-  echo "Removing broken symlinks..."
-  find -L "$builddir" -type l -printf 'Removing %P\n' -delete
-
-  echo "Removing loose objects..."
-  find "$builddir" -type f -name '*.o' -printf 'Removing %P\n' -delete
-
-  echo "Removing cmd files..."
-  find "$builddir" -type f -name '*.cmd' -printf 'Removing %P\n' -delete
-
-  echo "Stripping build tools..."
-  local file
-  while read -rd '' file; do
-    case "$(file --no-sandbox -bi "$file")" in
-      application/x-sharedlib\;*)      # Libraries (.so)
-        strip -v $STRIP_SHARED "$file" ;;
-      application/x-archive\;*)        # Libraries (.a)
-        strip -v $STRIP_STATIC "$file" ;;
-      application/x-executable\;*)     # Binaries
-        strip -v $STRIP_BINARIES "$file" ;;
-      application/x-pie-executable\;*) # Relocatable binaries
-        strip -v $STRIP_SHARED "$file" ;;
-    esac
-  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
-
-  echo "Stripping vmlinux..."
-  strip -v $STRIP_STATIC "$builddir/vmlinux"
-
-  echo "Adding symlink..."
-  mkdir -p "$pkgdir/usr/src"
+  cd "$srcdir/$_srcname"
+  local builddir="$pkgdir/usr/lib/modules/$_release/build"
+  install -d "${builddir%/*}" "$pkgdir/usr/src"
+  cp -a --no-preserve=ownership headers "$builddir"
+  cp -a --no-preserve=ownership vdso/lib "$pkgdir/usr/"
   ln -sr "$builddir" "$pkgdir/usr/src/$pkgbase"
-
 }
 
 package_aurora-userpages() {
@@ -426,7 +173,7 @@ package_aurora-userpages() {
   depends=(glibc)
   options=(strip)
 
-  cd "$srcdir/linux-aurora"
+  cd "$srcdir/$_srcname/aurora-userpages"
   install -Dm755 tools/aurora-userpages/userpages "$pkgdir/usr/bin/userpages"
   install -Dm644 tools/aurora-userpages/README.rst "$pkgdir/usr/share/doc/aurora-userpages/README.rst"
   # Arch's GRUB reads /etc/default/grub.d after /etc/default/grub; the hook

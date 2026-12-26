@@ -5,7 +5,7 @@
 pkgname=plasma-desktop
 pkgver=6.8.4
 _dirver=$(echo $pkgver | cut -d. -f1-3)
-pkgrel=2.2
+pkgrel=2.1
 pkgdesc='KDE Plasma Desktop'
 arch=(aarch64)
 url='https://kde.org/plasma-desktop/'
@@ -95,20 +95,17 @@ checkdepends=(python-gobject dbus)
 source=(https://download.kde.org/stable/plasma/$_dirver/$pkgname-$pkgver.tar.xz
         0001-touchpad-force-touch.patch
         0002-touchpad-click-helper.patch
-        0003-lockscreen-keep-alt-letters.patch
-        0004-touchpad-multi-finger-drag.patch)
+        0003-lockscreen-keep-alt-letters.patch)
 sha256sums=('b97fd9e0d7dc188b3f1f52bc09ac2896d07c0f69dfe445789fae29ffce83b910'
             'acbac33057e5575985bda03e06c6bcc96b6c6b277b5492b5b37ab4b669d84e06'
             '56ffeb1763f18882539793e1b9c10a51de61346886ecee784ac36de2bc1427b7'
-            '2b4ed76963ed822544d12cca54e766f343a709ee9b429710b76874b325683d2a'
-            '2e1a244a1c37fa675f5392a0f4f9904d6dc21c8bc1584ab6230eec5385b48904')
+            '2b4ed76963ed822544d12cca54e766f343a709ee9b429710b76874b325683d2a')
 
 prepare() {
   cd "$pkgname-$pkgver"
   patch -Np1 -F0 -i ../0001-touchpad-force-touch.patch
   patch -Np1 -F0 -i ../0002-touchpad-click-helper.patch
   patch -Np1 -F0 -i ../0003-lockscreen-keep-alt-letters.patch
-  patch -Np1 -F0 -i ../0004-touchpad-multi-finger-drag.patch
 }
 
 build() {

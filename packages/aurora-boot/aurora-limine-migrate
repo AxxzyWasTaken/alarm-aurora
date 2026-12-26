@@ -1,21 +1,17 @@
 #!/bin/bash
 # aurora-limine-migrate: move an install that boots GRUB to Limine without ever leaving it unbootable.
-#   (no argument)  stage: Limine beside GRUB, the kernels copied to the ESP, and a one-shot for GRUB
-#                  (custom.cfg + Aurora/limine/grubenv) that starts Limine once on the next boot
+#   (no argument)  stage: Limine beside GRUB, the kernels copied to the ESP, and U-Boot's one-shot
+#                  (Boot<NNNN> + BootNext) set to start Limine once on the next boot
 #   --confirm      run on the next boot (aurora-limine-confirm.service): if it came through Limine, make
 #                  Limine U-Boot's loader and keep GRUB as a Limine entry; if not, leave GRUB and stop
 #   --undo         put GRUB back as U-Boot's loader and take Limine's files off the ESP
 #   --status       print the state: none, pending, switched, native or omarchy
-# GRUB stays installed and its grub.cfg current throughout. U-Boot starts only its slot, which stays GRUB until
-# the move is confirmed. GRUB clears the one-shot on the ESP and reads it back before it loads Limine, so a
-# Limine that does not start leaves the next boot, or the same one, to GRUB.
+# GRUB stays installed and its grub.cfg current throughout. U-Boot deletes BootNext before it loads Limine,
+# so a failed Limine boot falls back to BootOrder, which is GRUB.
 set -euo pipefail
 ESP=${ESP:-/boot/efi}
 LIB=${AURORA_LIMINE_LIB:-/usr/lib/aurora}
-DIR=$ESP/Aurora/limine; STATE=$DIR/state; ONCE=$DIR/grubenv
-PENDING=$DIR/bootnext  # left by versions that staged through U-Boot's BootNext
-GRUB=${AURORA_LIMINE_BOOT:-/boot}/grub; CUSTOM=$GRUB/custom.cfg
-CUSTOM_MARK='# Written by aurora-limine-migrate; removed when the move is confirmed or undone.'
+DIR=$ESP/Aurora/limine; STATE=$DIR/state; PENDING=$DIR/bootnext
 SLOT=$ESP/EFI/BOOT/BOOTAA64.EFI; SAVED=$ESP/EFI/grub/grubaa64.efi
 UNIT=aurora-limine-confirm.service
 LG=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
@@ -42,40 +38,6 @@ clear_bootnext() {
   "$LIB/aurora-ubootvar" --store "$ESP/ubootefi.var" bootnext-clear "$(<"$PENDING")" Limine '\EFI\limine\BOOTAA64.EFI' || return
   rm -f "$PENDING"
 }
-# GRUB reads custom.cfg at the end of grub.cfg, before it shows its menu. The one-shot is an environment block
-# on the ESP GRUB was started from ($cmdpath): GRUB writes FAT, but not the btrfs that holds /boot.
-arm_grub() {
-  { printf '# GRUB Environment Block\naurora_limine_once=1\n'; printf '#%.0s' {1..978}; } > "$ONCE.new" &&
-    sync "$ONCE.new" && mv -f "$ONCE.new" "$ONCE" || return
-  { echo "$CUSTOM_MARK"; cat <<'EOF'; } > "$CUSTOM.new" && sync "$CUSTOM.new" && mv -f "$CUSTOM.new" "$CUSTOM"
-insmod part_gpt
-insmod fat
-insmod regexp
-insmod loadenv
-insmod chain
-set aurora_limine_once=
-if regexp --set=1:aurora_limine_esp '^(\([^)]*\))' "$cmdpath"; then
-  if [ -s "$aurora_limine_esp/Aurora/limine/grubenv" ]; then
-    load_env -f "$aurora_limine_esp/Aurora/limine/grubenv" aurora_limine_once
-  fi
-fi
-if [ "$aurora_limine_once" = 1 ]; then
-  set aurora_limine_once=0
-  if save_env -f "$aurora_limine_esp/Aurora/limine/grubenv" aurora_limine_once; then
-    set aurora_limine_once=
-    load_env -f "$aurora_limine_esp/Aurora/limine/grubenv" aurora_limine_once
-    if [ "$aurora_limine_once" = 0 ]; then
-      if chainloader "$aurora_limine_esp/EFI/limine/BOOTAA64.EFI"; then boot; fi
-    fi
-  fi
-fi
-EOF
-}
-disarm_grub() {
-  rm -f "$ONCE" "$ONCE.new" "$CUSTOM.new" || return
-  if [[ -f $CUSTOM && $(head -n1 "$CUSTOM") == "$CUSTOM_MARK" ]]; then rm -f "$CUSTOM"; fi
-}
-clear_oneshot() { disarm_grub && clear_bootnext; }
 
 case "${1:-}" in
 "")
@@ -83,8 +45,7 @@ case "${1:-}" in
   [[ $(phase) != switched && $(phase) != native ]] || { log "Limine is already the loader"; exit 0; }
   mountpoint -q "$ESP" || die "the ESP is not mounted at $ESP"
   [[ -f $SLOT ]] || die "no loader in U-Boot's slot $SLOT"
-  grep -qs 'custom\.cfg' "$GRUB/grub.cfg" || die "$GRUB/grub.cfg does not read custom.cfg, which starts Limine once"
-  [[ ! -e $CUSTOM || $(head -n1 "$CUSTOM") == "$CUSTOM_MARK" ]] || die "$CUSTOM is not ours; move it away first"
+  [[ -f $ESP/ubootefi.var ]] || die "no U-Boot variable store $ESP/ubootefi.var for the one-shot boot"
   [[ -f ${AURORA_LIMINE_EFI:-/usr/share/limine/BOOTAA64.EFI} ]] || die "the limine package is not installed"
   # Limine reads a limine.conf beside its binary before ESP/limine.conf; one there is not ours.
   for f in "$ESP/EFI/limine/limine.conf" "$ESP/EFI/BOOT/limine.conf"; do
@@ -114,30 +75,31 @@ case "${1:-}" in
     clean_esp
     die "Limine's files could not be put on the ESP"
   fi
-  clear_oneshot
-  arm_grub || { disarm_grub; clean_esp; die "the one-shot for GRUB could not be written; GRUB stays the loader"; }
+  clear_bootnext
+  num=$("$LIB/aurora-ubootvar" --store "$ESP/ubootefi.var" bootnext-set Limine '\EFI\limine\BOOTAA64.EFI')
+  echo "$num" > "$PENDING"
   clean_esp
   systemctl_ enable "$UNIT"
-  log "staged: the next boot starts Limine once, from GRUB; GRUB stays U-Boot's loader until that boot confirms"
+  log "staged: the next boot starts Limine once (Boot$num, BootNext); GRUB stays U-Boot's loader until that boot confirms"
   ;;
 --confirm)
   if [[ -e $OMARCHY_GATE ]]; then
     rc=0
-    if [[ -f $ONCE || -f $PENDING ]]; then
-      if clear_oneshot; then
+    if [[ -f $PENDING ]]; then
+      if clear_bootnext; then
         clean_esp || log "cannot clean $ESP; continuing"
       else
         rc=$?
-        log "cannot clear the pending one-shot; keeping $DIR"
+        log "cannot clear pending BootNext; keeping $PENDING"
       fi
     fi
     systemctl_ disable "$UNIT"
     log "Omarchy manages Limine; disabling $UNIT"
     exit "$rc"
   fi
-  [[ $(phase) == pending && ( -f $ONCE || -f $PENDING ) ]] || { systemctl_ disable "$UNIT"; exit 0; }
+  [[ $(phase) == pending && -f $PENDING ]] || { systemctl_ disable "$UNIT"; exit 0; }
   if ! via_limine; then
-    clear_oneshot; clean_esp; systemctl_ disable "$UNIT"
+    clear_bootnext; clean_esp; systemctl_ disable "$UNIT"
     log "this boot did not come through Limine; GRUB stays the loader (retry: aurora-limine-migrate, back out: --undo)"
     exit 0
   fi
@@ -147,7 +109,7 @@ case "${1:-}" in
   # The menu's GRUB entry now names the saved copy, then Limine goes into the slot.
   "$LIB/aurora-limine-update" --no-clean || { echo pending > "$STATE"; clean_esp; die "Limine could not take U-Boot's slot; GRUB stays the loader"; }
   find -P "$ESP/EFI/limine" -depth -delete 2>/dev/null || true
-  clear_oneshot; clean_esp; systemctl_ disable "$UNIT"
+  clear_bootnext; clean_esp; systemctl_ disable "$UNIT"
   log "Limine is U-Boot's loader; GRUB stays in Limine's menu and comes back with aurora-limine-migrate --undo"
   ;;
 --undo)
@@ -158,7 +120,7 @@ case "${1:-}" in
     switched) [[ -f $SAVED ]] || die "no saved GRUB at $SAVED"
               rename_into "$SAVED" "$SLOT"; rm -f "$SAVED" ;;
   esac
-  clear_oneshot
+  clear_bootnext
   "$LIB/aurora-limine-update" --forget-previous || log "the previous kernel's modules stay in /usr/lib/modules"
   rm -f "$ESP/limine.conf"
   find -P "$DIR" "$ESP/EFI/limine" -depth -delete 2>/dev/null || true
@@ -168,5 +130,5 @@ case "${1:-}" in
 --status)
   if [[ -e $OMARCHY_GATE ]]; then echo omarchy; else phase; fi
   ;;
-*) sed -n 2,11p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n 2,10p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

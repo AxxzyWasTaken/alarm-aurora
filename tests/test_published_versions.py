@@ -55,17 +55,6 @@ class PublishedVersionsTest(unittest.TestCase):
         self.assertEqual(check.older(published, recipes),
                          [('plymouth', 'plymouth', '26.134.222-6', '26.134.222-7')])
 
-    def test_only_the_withdrawn_kernel_may_go_back(self):
-        def older(name, version, published):
-            return check.older({name: published}, {name: (version, 'linux-aurora')})
-        for name in ('linux-aurora', 'linux-aurora-headers', 'aurora-userpages'):
-            self.assertEqual(older(name, '7.3.0.aurora1-87', '7.4.0.aurora2-1'), [])
-            # Another published version, another older recipe: still refused.
-            self.assertTrue(older(name, '7.3.0.aurora1-87', '7.4.0.aurora2-2'))
-            self.assertTrue(older(name, '7.3.0.aurora1-85', '7.3.0.aurora1-86'))
-            self.assertTrue(older(name, '7.2.10-4', '7.4.0.aurora2-1'))
-        self.assertTrue(older('mesa-aurora', '7.3.0.aurora1-87', '7.4.0.aurora2-1'))
-
     def test_every_recipe_in_this_repository_has_a_version(self):
         recipes = check.recipe_versions()
         self.assertIn('linux-aurora', recipes)

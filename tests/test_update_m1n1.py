@@ -440,7 +440,7 @@ def git_blob(path):
 FEDORA_BLOBS = {
     'bootchain.py': '78f551b67c7c46182ec9a8385637bd6db56cb892',
     'test_bootchain.py': '0f38ff2f459d26a7d77e01bfe47a5d3a9d83c4e1',
-    'aurora-stage2-commit.service': 'aee5c77b793022b0dbedf3220729378fc978d65d',
+    'aurora-stage2-commit.service': '741bacf9ee8eed1f4760542ea932ae4499d6d309',
     'aurora-stage2-guard.service': '693a255c2bedb707e55fb0e7db45ae9d9d87949d',
     'aurora-stage2-guard.timer': '02dfb37c3eb71a9531276a026b25c62ac84ef1cb',
     '90-aurora-stage2.preset': 'e7e350b52d42ea65cae85d97bb1bb5cf778c1608',
@@ -491,7 +491,7 @@ class Recipes(unittest.TestCase):
         self.assertIn('vercmp "$2" 20261023-4', install)
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgname=update-aura$')
         self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgver=20261023$')
-        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=34$')
+        self.assertRegex(PKGBUILD.read_text(), r'(?m)^pkgrel=33$')
         self.assertIn("depends+=('aurora-stub-tools>=0.1.0-1')", PKGBUILD.read_text())
         self.assertIn("aurora-upgrade-offer.sh", PKGBUILD.read_text())
         self.assertRegex(PKGBUILD.read_text(), r"(?m)^conflicts=\('asahi-scripts' 'aurora-sep<1-33'\)$")
@@ -535,11 +535,11 @@ class Recipes(unittest.TestCase):
 
     def test_the_kernel_ships_its_dt_abi_generation(self):
         kernel = (ROOT / 'packages/linux-aurora/PKGBUILD').read_text()
-        self.assertRegex(kernel.split('sha256sums=', 1)[0], r'(?m)^\s+dtb-abi\)$')
+        self.assertRegex(kernel.split('sha256sums=', 1)[0], r'(?m)^\s+required-config .* dtb-abi\)$')
         self.assertIn(hashlib.sha256((ROOT / 'packages/linux-aurora/dtb-abi').read_bytes()).hexdigest(), kernel)
         install = '  install -m644 "$srcdir/dtb-abi" "$modulesdir/dtb-abi"\n'
         self.assertIn(install, kernel)
-        self.assertLess(kernel.index('local modulesdir="$pkgdir/usr/lib/modules/$kernver"'), kernel.index(install))
+        self.assertLess(kernel.index('local modulesdir="$pkgdir/usr/lib/modules/$_release"'), kernel.index(install))
         self.assertRegex((ROOT / 'packages/linux-aurora/dtb-abi').read_text(), r'\A(0|[1-9][0-9]*)\n\Z')
 
     def flag(self, recipe, name):
@@ -565,7 +565,7 @@ class Recipes(unittest.TestCase):
         ctxr_execmem = self.flag('linux-aurora', '_ctxr_execmem')
         if monitor_free:
             self.assertEqual(ctxr_execmem, 1, 'aura without the monitor needs CONFIG_ARM64_CTXR_EXECMEM=y')
-        config = (ROOT / 'packages/linux-aurora/config').read_text().splitlines()
+        config = (ROOT / 'packages/linux-aurora/required-config').read_text().splitlines()
         self.assertIn('CONFIG_ARM64_CTXR_EXECMEM=y', config)
 
     def test_the_flags_become_the_requirement_and_its_provider(self):
@@ -585,8 +585,7 @@ class Recipes(unittest.TestCase):
                                ('CONFIG_ARM64_CTXR_EXECMEM=y', 0, False), ('', 1, False)):
             with self.subTest(line=line, flag=flag), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                (root / 'build/base').mkdir(parents=True)
-                (root / 'build/base/.config').write_text(line + '\n')
+                (root / 'config').write_text(line + '\n')
                 result = subprocess.run(['bash', '-c', f'_ctxr_execmem={flag}; f() {{\n{check}\n}}; f'],
                                         cwd=root, capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, ok, result.stderr)

@@ -1,6 +1,6 @@
 pkgname=aurora-boot
 pkgver=20261018
-pkgrel=54
+pkgrel=51
 pkgdesc='Aurora Alarm boot integration'
 arch=('any')
 license=('MIT')
@@ -22,8 +22,8 @@ sha256sums=('50b7a7a281eec75ee350db73052d35377c0298340fd185ee1bb1721189d3f657'
             'c9c484403313cec79d278d4f2dff226fc876856924fb2c6aa75078b2e8cb3d74'
             '0083299b672fcb4942dbe7a1e87938fbf32e0980299e3e0cb2c38276169220ac'
             'a1e727c7b6be0c16dbbefcfe119df2b4b1f25bfcbde0bbe61cd56c560159f43f'
-            '3274aedb1cd05d7cc84a683e697eeece6ff649af4f49279b190141dace577ff0'
-            '556b1f6ce2f34f3efe0efaab79c92b85f4c2760114e8e5cb7b445cfb627998b3'
+            '787547afef5105d9be6c059621f785449e91c9b8ebf8d92ec6f010d43bc836a3'
+            '34210a1045e946dc11db0ff8e1c555793e421a82424200b95c95d3ac03f4d7c8'
             'adb42efe4e324a1e93d558fdc34fed4b2300ff47857f850940ddcedffade6847'
             '673a5428723e85f492ed01a8c6b0b3429834bf3dcd03eec635ba2ecafb3b23ae'
             '67485bed74cc405250e4e51584ed64726afea9002162516df1397cb71b9e3eae'
@@ -37,8 +37,8 @@ sha256sums=('50b7a7a281eec75ee350db73052d35377c0298340fd185ee1bb1721189d3f657'
             '7d1615a1c53c32d9922d341590b03aaa61f6545085b9994c71f2d28c2abf6b38'
             '2f56a59d0d0da82d42f04162574176f6e15b5de3f763b515ce7f0b6998d8a948'
             'd99f6323612fb4c50884caad332f63091b1028fe9889dbda8f8d30d1176f920e'
-            '2be7831311c42bf60d21876f76bd97bf31d2ce515996f4aaa3557aee50b0626e'
-            '8402292be73fbe249c5455d9a0edfd79b9f5fc588c1a16cb95814517ce8a317f'
+            'eeed7299e113bfef5242844e376a9fced3be2790258940bf46605e5189167a6e'
+            '170a643f961c8e9d4a16eac3da80dbe250e68585190ac2904565fae0511842ab'
             'f1145de0b5b5cda50bfa4fa8fd77b044ba52dd0b58418e8c2a2bc8f8656bfa64')
 package() {
   # T6050 boots without arm64.nomte (45-aurora-mte.cfg): aura 1.0.0b13 reserves the MTE tag

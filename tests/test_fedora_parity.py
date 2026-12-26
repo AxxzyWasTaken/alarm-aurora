@@ -24,7 +24,7 @@ class ParityTests(unittest.TestCase):
             text = (ROOT / 'packages' / recipe / 'PKGBUILD').read_text()
             with self.subTest(package=recipe):
                 self.assertEqual(re.search(r'^_commit=(.*)$', text, re.M)[1], sources[key]['commit'])
-                self.assertIn(sources[key]['sha256'], text)
+                self.assertIn(sources[key].get('payload_sha256', sources[key]['sha256']), text)
 
     def test_mesa_consumers_pin_the_host_version_commit_and_archive(self):
         sources = json.loads((ROOT / 'sources.json').read_text())

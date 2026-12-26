@@ -31,13 +31,6 @@ v="$pkgver-$pkgrel"
 for n in "${pkgname[@]}"; do printf '%s %s\n' "$n" "$v"; done
 '''
 
-# Published versions withdrawn on purpose: {package: (published, recipe prefix)}.
-# Only a recipe with that prefix may be older, and only while the feed still
-# lists exactly that version. Installs that already have it keep it until a
-# newer version is published. Remove an entry once the feed has moved on.
-WITHDRAWN = {name: ('7.4.0.aurora2-1', '7.3.0.aurora1-')
-             for name in ('linux-aurora', 'linux-aurora-headers', 'aurora-userpages')}
-
 
 def database_versions(data):
     """{name: version} from a pacman database archive."""
@@ -69,18 +62,11 @@ def recipe_versions(root=ROOT):
     return versions
 
 
-def withdrawn(name, version, published):
-    """Whether this exact step back is listed in WITHDRAWN."""
-    entry = WITHDRAWN.get(name)
-    return entry is not None and published == entry[0] and version.startswith(entry[1])
-
-
 def older(published, recipes):
     """[(name, recipe dir, recipe version, published version)] that would move backwards."""
     return [(name, directory, version, published[name])
             for name, (version, directory) in sorted(recipes.items())
-            if name in published and lib.alpm_vercmp(version, published[name]) < 0
-            and not withdrawn(name, version, published[name])]
+            if name in published and lib.alpm_vercmp(version, published[name]) < 0]
 
 
 def load(source):

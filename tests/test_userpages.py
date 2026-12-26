@@ -10,20 +10,21 @@ ROOT = Path(__file__).resolve().parents[1]
 KERNEL = ROOT / 'packages/linux-aurora'
 PKGBUILD = (KERNEL / 'PKGBUILD').read_text()
 DROPIN = KERNEL / '50-aurora-user4k.cfg'
+LSM_DROPIN = KERNEL / '48-aurora-lsm.cfg'
 
 
-def grub_cmdline(linux, default):
+def grub_cmdline(linux, default, dropin=DROPIN):
     """grub-mkconfig sources /etc/default/grub, then each grub.d drop-in."""
     script = 'GRUB_CMDLINE_LINUX=$1; GRUB_CMDLINE_LINUX_DEFAULT=$2; . "$3"; printf "%s|%s" "$GRUB_CMDLINE_LINUX" "$GRUB_CMDLINE_LINUX_DEFAULT"'
-    return subprocess.run(['sh', '-c', script, 'sh', linux, default, str(DROPIN)], check=True,
+    return subprocess.run(['sh', '-c', script, 'sh', linux, default, str(dropin)], check=True,
                           capture_output=True, text=True).stdout.split('|')
 
 
 class UserPagesTests(unittest.TestCase):
-    def test_split_package_is_built_from_the_kernel_source(self):
+    def test_split_package_is_built_from_the_shared_kernel_archive(self):
         self.assertRegex(PKGBUILD, r'(?m)^pkgname=\("\$pkgbase" "\$pkgbase-headers" aurora-userpages\)$')
         build = PKGBUILD.split('\nbuild() {', 1)[1].split('\n}', 1)[0]
-        self.assertIn('\n  make -C tools/aurora-userpages', build)
+        self.assertIn('\n  make -C aurora-userpages/tools/aurora-userpages', build)
         package = PKGBUILD.split('\npackage_aurora-userpages() {', 1)[1].split('\n}', 1)[0]
         for line in ('install -Dm755 tools/aurora-userpages/userpages "$pkgdir/usr/bin/userpages"',
                      'install -Dm644 tools/aurora-userpages/README.rst "$pkgdir/usr/share/doc/aurora-userpages/README.rst"',
@@ -54,6 +55,19 @@ class UserPagesTests(unittest.TestCase):
                 self.assertEqual(grub_cmdline(linux, default), [linux, default])
         # Only a whole argument counts.
         self.assertEqual(grub_cmdline('xuser4k=off', '')[0], 'xuser4k=off user4k=on')
+
+    def test_grub_dropin_selects_apparmor_unless_the_owner_chose(self):
+        self.assertEqual(grub_cmdline('rootflags=subvol=root', 'quiet', LSM_DROPIN),
+                         ['rootflags=subvol=root security=apparmor', 'quiet'])
+        for linux, default in (('', 'quiet security=selinux'), ('lsm=landlock,bpf', 'quiet')):
+            with self.subTest(linux=linux, default=default):
+                self.assertEqual(grub_cmdline(linux, default, LSM_DROPIN), [linux, default])
+        kernel = PKGBUILD.split('\n_package_kernel() {', 1)[1].split('\n}', 1)[0]
+        self.assertIn('"$pkgdir/etc/default/grub.d/48-aurora-lsm.cfg"', kernel)
+        # GRUB: the kernel's own path triggers the hook. Limine: the drop-in does.
+        boot = ROOT / 'packages/aurora-boot'
+        self.assertIn('\nTarget = usr/lib/modules/*/vmlinuz\n', (boot / 'aurora-grub.hook').read_text())
+        self.assertIn('\nTarget = etc/default/grub.d/*\n', (boot / 'aurora-limine.hook').read_text())
 
     def test_hook_regenerates_grub_only_where_it_is_set_up(self):
         hook = (KERNEL / 'aurora-userpages.hook').read_text()

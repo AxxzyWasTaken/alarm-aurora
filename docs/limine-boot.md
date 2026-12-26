@@ -70,28 +70,33 @@ as it was.
 
 ## The move
 
+> **Not working with current U-Boot ([#866](https://github.com/aurora-silicon/alarm-aurora/issues/866)).** Since U-Boot
+> e03891d1 (aurora-silicon/u-boot#145, #146) U-Boot boots only `EFI/BOOT/BOOTAA64.EFI` from its own EFI partition
+> and no longer runs the boot manager entries in `ubootefi.var`, so the one-shot that step 1 sets never runs. The
+> move fails safe: the next boot is GRUB, `--confirm` keeps GRUB and clears the one-shot. Stay on GRUB until #866
+> is fixed. The steps below describe the design.
+
 `aurora-limine-migrate` (run as root):
 
 1. **Stage** (no argument). Puts Limine at `EFI/limine/BOOTAA64.EFI`, copies the kernels, writes
-   `limine.conf` (its GRUB entry chainloads `EFI/BOOT/BOOTAA64.EFI`, still GRUB), and sets a one-shot for GRUB:
-   the environment block `ESP/Aurora/limine/grubenv` with `aurora_limine_once=1`, and `/boot/grub/custom.cfg`,
-   which `grub.cfg` reads before GRUB shows its menu. It enables `aurora-limine-confirm.service`.
-   U-Boot starts only `EFI/BOOT/BOOTAA64.EFI` on its own ESP and does not read `BootNext`, so GRUB does this step.
-   On the next boot GRUB sets the one-shot to 0 on the ESP it was started from, reads it back, and only then
-   chainloads Limine. If the write or the load fails, GRUB goes on to its own menu. If Limine or its kernel hangs,
-   the boot after a reset is GRUB. The block is on the ESP because GRUB cannot write to btrfs files.
+   `limine.conf` (its GRUB entry chainloads `EFI/BOOT/BOOTAA64.EFI`, still GRUB), and sets U-Boot's own
+   one-shot in its variable store `ESP/ubootefi.var`: `Boot<NNNN>` = short-form `File(\EFI\limine\BOOTAA64.EFI)`
+   at the first unused number, and `BootNext=<NNNN>`. It enables `aurora-limine-confirm.service`.
+   U-Boot's boot manager deletes `BootNext` before it loads that option, loads the file from the first
+   filesystem that has it, and falls back to `BootOrder` (GRUB) if the load fails. Nothing else changes:
+   any later boot is GRUB until the move is confirmed.
 2. **Confirm** (`--confirm`, run by the unit after `multi-user.target` on the next boot). If that boot came
    through Limine (`LoaderEntrySelected`, vendor GUID `4a67b082-0a4c-41cf-b6c7-440b29bb8c4f`, is in
    `/sys/firmware/efi/efivars`): GRUB is copied to `EFI/grub/grubaa64.efi`, the menu's GRUB entry is pointed at
    it, and Limine is staged beside `EFI/BOOT/BOOTAA64.EFI` and renamed over it. If not, GRUB stays the
-   loader; the move can be staged again or backed out. Either way the one-shot and `custom.cfg` are removed and
-   the unit disabled.
+   loader; the move can be staged again or backed out. Either way `Boot<NNNN>` is removed and the unit
+   disabled.
 3. **Undo** (`--undo`). Puts the saved GRUB back in `EFI/BOOT/BOOTAA64.EFI` (stage and rename), removes any
    pending one-shot, and takes `limine.conf`, `Aurora/limine` and `EFI/limine` off the ESP.
 
-`--status` prints `none`, `pending` or `switched`. Staging refuses an ESP that is not mounted or already holds a
-`limine.conf` it did not write (`ESP/limine.conf`, or one beside a Limine binary, which Limine reads first). It
-also refuses a `/boot/grub/custom.cfg` it did not write, and a `grub.cfg` that does not read `custom.cfg`.
+`--status` prints `none`, `pending` or `switched`. Staging refuses an ESP that is not mounted, has no
+`ubootefi.var`, or already holds a `limine.conf` it did not write (`ESP/limine.conf`, or one beside a Limine
+binary, which Limine reads first).
 
 Every file on the ESP is written beside its target, flushed and renamed. After writing, the ESP is synced,
 unmounted, checked with `fsck.vfat -a` and mounted again: the vfat driver sets the FAT dirty bit while the
@@ -142,8 +147,11 @@ from pacman's cache. pacman does not own the kept modules, so it needs to be tol
 ```
 cd /var/cache/pacman/pkg
 sudo pacman -U --overwrite 'usr/lib/modules/*' linux-aurora-<version>-aarch64.pkg.tar.xz \
-  linux-aurora-headers-<version>-aarch64.pkg.tar.xz aurora-userpages-<version>-aarch64.pkg.tar.xz
+  aurora-userpages-<version>-aarch64.pkg.tar.xz
 ```
+
+If `pacman -Q linux-aurora-headers` finds the headers, add `linux-aurora-headers-<version>-aarch64.pkg.tar.xz` to the
+same command; otherwise leave them out.
 
 The next `pacman -Syu` would bring the newer kernel again; `IgnorePkg = linux-aurora linux-aurora-headers aurora-userpages`
 in `/etc/pacman.conf` holds it back until a fixed one is out.
@@ -161,14 +169,15 @@ sudo /usr/lib/aurora/aurora-limine-update
 boots that entry once and clears it, so any reset falls back to `default_entry`. ID is the entry's name with
 spaces and parentheses as `-` (`Aurora-Linux--linux-aurora-`).
 
-It goes through `aurora-ubootvar`, which rebuilds the store with every other variable, its padding
+Both one-shots go through `aurora-ubootvar`, which rebuilds the store with every other variable, its padding
 and its CRC unchanged, reads it back, and renames it over the original.
 
 ## Proven so far (J413, Limine 12.11.3, U-Boot 2026.07 Stage 2)
 
 - Limine boots the ESP copies with the handed-over devicetree; a `dtb_path` entry does not.
 - The menu keyboard works under U-Boot; `LoaderEntryOneShot` selects an entry once.
-- The store editor round-trips U-Boot's file byte-identical.
+- U-Boot's `BootNext` to a short-form `File()` path starts Limine with GRUB not involved; the store editor
+  round-trips U-Boot's file byte-identical.
 - Previous kernel, in QEMU with edk2 and Limine 12.12.0: with a new kernel that hangs at its first instruction, the
   entry in `@previous` started 7.3 up to its initramfs, as a UKI and as `protocol: linux`. Not yet on a Mac.
 - Not yet run on hardware: the packaged scripts themselves, and Limine in `EFI/BOOT/BOOTAA64.EFI` permanently.

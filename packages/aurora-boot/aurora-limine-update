@@ -51,17 +51,6 @@ HEADER='# Written by aurora-limine-update from /etc/default/grub, /etc/default/g
 log() { echo "aurora-limine-update: $*"; }
 fail() { echo "aurora-limine-update: $*" >&2; exit 1; }
 
-# Rename FILE, already on disk, over TARGET, which a power cut must leave as the old file or the new one. On VFAT a
-# rename frees the replaced file's clusters, and only a sync of the renamed file writes TARGET's own entry. So hold the
-# old file open until that is done, and sync the directory first: two names must never own the same clusters.
-replace() {
-  local held='' rc=0
-  if [[ -f $2 ]]; then exec {held}< "$2" || return 1; fi
-  mv -f "$1" "$2" && sync "${2%/*}" && sync "$2" || rc=1
-  [[ -z $held ]] || exec {held}<&-
-  return $rc
-}
-
 # Yield to Omarchy's Limine UKI manager when it owns the ESP loader.
 [[ ! -e $omarchy_gate ]] || exit 0
 [[ -f $state ]] || exit 0
@@ -115,7 +104,7 @@ drop_previous() {
   [[ -d $previous ]] || return 0
   if [[ -f $conf ]] && grep -q '/Aurora/limine/@previous/' "$conf"; then
     awk 'BEGIN { RS = ""; ORS = "\n\n" } !/\/Aurora\/limine\/@previous\//' "$conf" > "$conf.new" &&
-      sync "$conf.new" && replace "$conf.new" "$conf" && sync -f "$ESP" ||
+      sync "$conf.new" && mv -f "$conf.new" "$conf" && sync -f "$ESP" ||
       { rm -f "$conf.new"; log "cannot take the previous kernel off $conf yet"; }
   fi
   rm -f "$previous"/{release,linux.efi,Image,initramfs.img}{,.new} &&
@@ -172,7 +161,7 @@ put() {
   cmp -s "$1" "$2" && return 0
   # On VFAT a file flush alone can leave allocated clusters without their
   # directory entry after a reset. Persist the removable .new name as well.
-  install -m0644 "$1" "$2.new" && sync -f "$2.new" && replace "$2.new" "$2" || { rm -f "$2.new"; fail "cannot write $2"; }
+  install -m0644 "$1" "$2.new" && sync -f "$2.new" && mv -f "$2.new" "$2" || { rm -f "$2.new"; fail "cannot write $2"; }
 }
 
 # Whether aura gives this Mac a CTXR exec window: a monitor-free aura on the chips bootchain.py's
@@ -467,7 +456,7 @@ publish_menu() {
       printf '\n/GRUB (previous boot menu)\n  protocol: efi\n  path: boot():%s\n' "$grub_efi"
     fi
   ) || fail "cannot prepare $conf"
-  printf '%s\n' "$menu" > "$conf.new" && sync "$conf.new" && replace "$conf.new" "$conf" ||
+  printf '%s\n' "$menu" > "$conf.new" && sync "$conf.new" && mv -f "$conf.new" "$conf" ||
     { rm -f "$conf.new"; fail "cannot write $conf"; }
   sync -f "$ESP" || fail "cannot flush the new menu on $ESP"
 }

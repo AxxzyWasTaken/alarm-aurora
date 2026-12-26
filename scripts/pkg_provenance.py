@@ -19,8 +19,9 @@ WORKFLOW_ID = 388352247
 GCP_LABEL = 'aurora-gcp-arm64'
 GCP_PACKAGES = frozenset({'aura', 'linux-aurora', 'mesa-aurora'})
 NAMESPACE_ARM64_LABEL = 'namespace-profile-linux-arm64-8x16'
-# The kernel and Mesa use the 32-vCPU size when Ubicloud is switched off. The 8-vCPU
-# label stays valid for those built before that.
+# Mesa uses the 32-vCPU size when Ubicloud is switched off. The kernel did until
+# aurora-silicon/linux built it once for every distribution. Both sizes stay valid
+# for the packages in older snapshots.
 NAMESPACE_KERNEL_LABEL = 'nscloud-ubuntu-24.04-arm64-32x64'
 NAMESPACE_LARGE_PACKAGES = frozenset({'linux-aurora', 'mesa-aurora'})
 NAMESPACE_AMD64_LABEL = 'namespace-profile-linux-amd64-build'

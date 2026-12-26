@@ -24,7 +24,6 @@ replaced() {
 }
 
 checked=0
-failed=0
 for pkgbase_file in "$modules"/*/pkgbase; do
   [[ -f $pkgbase_file ]] || continue
   pkgbase=$(cat "$pkgbase_file")
@@ -40,13 +39,7 @@ for pkgbase_file in "$modules"/*/pkgbase; do
   if [[ -f $vmlinuz && -f $initrd && -f $root/etc/mkinitcpio.d/$pkgbase.preset ]]; then
     "$checker" "$kver" "$vmlinuz" "$initrd" \
       --modules-dir "$moddir" \
-      --rebuild mkinitcpio -p "$pkgbase" || failed=1
-    checked=1
-  fi
-  # Omarchy's Limine starts this file, not the two in /boot.
-  uki="$root/boot/efi/EFI/Linux/omarchy_$pkgbase.efi"
-  if [[ -f $uki && -e $root/var/lib/omarchy/limine.enabled ]] && command -v limine-update >/dev/null 2>&1; then
-    "$checker" "$kver" "$uki" "$uki" --modules-dir "$moddir" --rebuild limine-update || failed=1
+      --rebuild mkinitcpio -p "$pkgbase"
     checked=1
   fi
 done
@@ -72,9 +65,8 @@ if [[ $checked -eq 0 && -e $root/var/lib/omarchy/limine.enabled ]] && command -v
         [[ -n $vmlinuz && -n $initrd ]] || continue
         "$checker" "$kver" "$vmlinuz" "$initrd" \
           --modules-dir "$moddir" \
-          --rebuild limine-update || failed=1
+          --rebuild limine-update
       done
     done
   done
 fi
-exit "$failed"

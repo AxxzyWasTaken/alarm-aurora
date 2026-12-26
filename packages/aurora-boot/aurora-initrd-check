@@ -12,9 +12,6 @@ as a loadable module under /usr/lib/modules/<kver>:
 
 When a mismatch is found and --rebuild is given, rebuilds the initrd once,
 prints what happened, and re-verifies.
-
-Both paths may name one unified kernel image (UKI); its .linux and .initrd
-sections are checked then.
 """
 
 from __future__ import annotations
@@ -68,40 +65,8 @@ def _decompress_bytes(data: bytes, name: str = "") -> bytes:
     return data
 
 
-def _uki_section(data: bytes, wanted: bytes) -> bytes | None:
-    """A section of a PE image, or None if there is none. ValueError if the image is cut off."""
-    if data[:2] != b"MZ":
-        return None
-    found, end = None, 0
-    try:
-        pe = struct.unpack_from("<I", data, 0x3C)[0]
-        if data[pe : pe + 4] != b"PE\0\0":
-            return None
-        count, optional = struct.unpack_from("<H12xH", data, pe + 6)
-        for i in range(count):
-            name, size, _, raw_size, start = struct.unpack_from("<8s4I", data, pe + 24 + optional + 40 * i)
-            end = max(end, start + raw_size)
-            if name.rstrip(b"\0") == wanted:
-                found = data[start : start + min(size or raw_size, raw_size)]
-    except struct.error as exc:
-        raise ValueError("cut off") from exc
-    if found is not None and end > len(data):
-        raise ValueError("cut off")
-    return found
-
-
-def _read_part(path: Path, section: bytes) -> bytes:
-    data = path.read_bytes()
-    part = _uki_section(data, section)
-    if part is not None:
-        return part
-    if _uki_section(data, b".uname") is not None:
-        raise ValueError(f"no {section.decode()} section")
-    return data
-
-
 def _decompress_kernel(vmlinuz: Path) -> bytes:
-    data = _read_part(vmlinuz, b".linux")
+    data = vmlinuz.read_bytes()
     # EFI zboot (CONFIG_EFI_ZBOOT, used by Fedora arm64): MZ header with "zimg" at offset 4.
     if len(data) > 32 and data[:2] == b"MZ" and data[4:8] == b"zimg":
         payload_off, payload_size = struct.unpack_from("<II", data, 8)
@@ -141,7 +106,7 @@ def _iter_cpio_newc(stream: bytes):
 
 def _extract_initrd_modules(initrd: Path, kver: str, wanted: set[str]) -> dict[str, tuple[str, bytes]]:
     """Read only the wanted .ko* files for kver from a (possibly multi-segment) initrd."""
-    raw = _read_part(initrd, b".initrd")
+    raw = initrd.read_bytes()
     found: dict[str, tuple[str, bytes]] = {}
     prefixes = (f"usr/lib/modules/{kver}/", f"lib/modules/{kver}/")
 
@@ -287,17 +252,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--modules-dir", type=Path, default=None, help="Override /usr/lib/modules/<kver>")
     ap.add_argument("--rebuild", nargs=argparse.REMAINDER, default=None, help="Command to rebuild initrd on mismatch")
     args = ap.parse_args(argv)
-
-    if args.initrd.is_file():
-        try:
-            held = _uki_section(args.initrd.read_bytes(), b".uname") or b""
-        except ValueError:
-            held = b""  # check_pair reports it
-        release = held.strip(b"\0\n").decode("utf-8", "replace")
-        if release and release != args.kver:
-            # The new one was not written. The old one still starts; a rebuild here would fail the same way.
-            print(f"aurora-initrd-check: {args.initrd} still holds {release}, not {args.kver}", file=sys.stderr)
-            return 0
 
     modules_dir = args.modules_dir or Path("/usr/lib/modules") / args.kver
     errors = check_pair(args.kver, args.vmlinuz, args.initrd, modules_dir, CRITICAL_MODULES)
