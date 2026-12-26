@@ -17,7 +17,7 @@ highmem=1
 
 pkgname=firefox
 pkgver=162.0.2
-pkgrel=1.4
+pkgrel=1.5
 pkgdesc="Fast, Private & Safe Web Browser"
 url="https://www.firefox.com/"
 arch=(aarch64)
@@ -101,6 +101,9 @@ source=(
 
   # Aurora: V4L2 M2M hardware H.264/HEVC encoding in RDD
   v4l2m2m-hw-encode.patch
+
+  # Aurora: Wayland native video layers for SDR underlay/scanout on Apple Silicon (Mesa/AGX)
+  wayland-native-video-layers-sdr-scanout.patch
 )
 sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9'
             'cb00ea359d6daf37900102307be4f515f1b7ef9c98825c64cc55bb562449d0d8'
@@ -109,7 +112,8 @@ sha256sums=('179f6e2001555ac363f766f7cd1d846799e134b45f27edf870491ad776fd33e9'
             'a5e7f4f7636bddf797d607e561e4e1fa5427ed9810e2b226009d299d739b5081'
             'e0be7edaca0a3595b6cdfab7299960f529531c09e52dd434bc3c4fd8d7eeb593'
             '8bf37b918f9544c523ed473ffd9626f6f3654b179e537a0846b372833478de8b'
-            'ade9030237442b240c71ed6090a33071335ec6af0d88e8a495fff629894142ba')
+            'ade9030237442b240c71ed6090a33071335ec6af0d88e8a495fff629894142ba'
+            '149922da47a3a2eee86694e5632a53d0dca7f0feb024aae709b2287de5121c8a')
 b2sums=('42ebbeb315adeb25752ff77dbb4b42e3d90a6005f239b07617eff0d67ed8b9652471c38da36697abda23d1d5bb41e00fb3ba97836dba2eae51ed43ef68778aef'
         'f2a9cfb758692584dd8057ab30d0ed9d22f5356d0021e1c8111a061866ee66d6b2d891351e11064f904fe8c90032e78f9def61ed54ae4208c8be4de6b4226277'
         '63c62c85ee70e22b02e9ea34e69f04f50403b7634b99fb0e996a83c963916dc4224041a0b265e54f6c224bd1777ddfdeb255037e3e30fec288695f3050278b05'
@@ -117,7 +121,8 @@ b2sums=('42ebbeb315adeb25752ff77dbb4b42e3d90a6005f239b07617eff0d67ed8b9652471c38
         '0328c5b03023ba3b8263aac601c92d817db98e89f81b3984e9fd90cfffcdf12611d2595acaa7232298971e6240135e8eabe0fe09da7562d1b7f5c7d3c222ff38'
         'de6a1a09974ada8513b3e0567803c09c02fa02ba2c22cba06f1df724e7a316c8c23ca9cb96b54e55721e129751bb53e6d4d57cc79c517d8fd6636090069d45ca'
         '4212d87c848a1563b0981088499b9fff1776a81f3a3cf66d2ff61887704abd4d5290a25bf499b12b7caaa7c71c65d3019174b9318781d7c787795e80b3ea8ca7'
-        '303dbee791dafaac5732da5ab55fd7d8ce1514502aefa298630333fc97dd5f5649d2b1322d317409ee1f1a14da53ead4ea83a7e4d8081dd384de557c6f6512b2')
+        '303dbee791dafaac5732da5ab55fd7d8ce1514502aefa298630333fc97dd5f5649d2b1322d317409ee1f1a14da53ead4ea83a7e4d8081dd384de557c6f6512b2'
+        '04bb0f0d981a8904e7026474a9a9162195e87aa28d5f2ab07b01d3fc7925d9e304975c5034d96c9185604d17720d3fd113f5add5b58cd0ae77bf7dadb1037e4b')
 
 # Google API keys (see https://www.chromium.org/developers/how-tos/api-keys)
 # Note: These are for Arch Linux use ONLY. For your own distribution, please

@@ -54,9 +54,10 @@ class FirefoxRecipeTests(unittest.TestCase):
     def test_pkgbuild_edit(self):
         text = importer.edit_pkgbuild(ALARM, 'a' * 40, {'rdd-v4l2-request.patch': b'patch',
                                                          'wayland-shm-texture2d.patch': b'patch2',
-                                                         'v4l2m2m-hw-encode.patch': b'patch3'})
+                                                         'v4l2m2m-hw-encode.patch': b'patch3',
+                                                         'wayland-native-video-layers-sdr-scanout.patch': b'patch4'})
         self.assertTrue(text.startswith('# aurora-builder: heavy\n'))
-        self.assertIn('\npkgrel=2.4\n', text)
+        self.assertIn('\npkgrel=2.5\n', text)
         self.assertIn('\narch=(aarch64)\n', text)
         self.assertIn('\n_google_api_key=\n', text)
         self.assertNotIn('api-keyfile', text)
@@ -65,21 +66,24 @@ class FirefoxRecipeTests(unittest.TestCase):
         self.assertIn('.source.tar.xz\n', text)
         self.assertIn('  rdd-v4l2-request.patch\n\n  # Aurora: Wayland SHM', text)
         self.assertIn('  wayland-shm-texture2d.patch\n\n  # Aurora: V4L2 M2M', text)
-        self.assertIn('  v4l2m2m-hw-encode.patch\n)', text)
+        self.assertIn('  v4l2m2m-hw-encode.patch\n\n  # Aurora: Wayland native video layers', text)
+        self.assertIn('  wayland-native-video-layers-sdr-scanout.patch\n)', text)
         self.assertIn('pref("media.use-remote-encoder.video.platform", true);\nEND', text)
-        self.assertRegex(text, r"sha256sums=\('aa'\n\s+'bb'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\)")
-        self.assertRegex(text, r"b2sums=\('cc'\n\s+'dd'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\)")
+        self.assertRegex(text, r"sha256sums=\('aa'\n\s+'bb'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\)")
+        self.assertRegex(text, r"b2sums=\('cc'\n\s+'dd'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\)")
 
     def test_pkgbuild_edit_drops_upstreamed_wayland_shm_texture2d_on_162(self):
         alarm_162 = ALARM.replace('pkgver=161.0', 'pkgver=162.0.1')
         text = importer.edit_pkgbuild(alarm_162, 'a' * 40, {'rdd-v4l2-request.patch': b'patch',
                                                              'wayland-shm-texture2d.patch': b'patch2',
-                                                             'v4l2m2m-hw-encode.patch': b'patch3'})
+                                                             'v4l2m2m-hw-encode.patch': b'patch3',
+                                                             'wayland-native-video-layers-sdr-scanout.patch': b'patch4'})
         self.assertIn('  rdd-v4l2-request.patch\n\n  # Aurora: V4L2 M2M', text)
         self.assertNotIn('wayland-shm-texture2d.patch', text)
-        self.assertIn('  v4l2m2m-hw-encode.patch\n)', text)
-        self.assertRegex(text, r"sha256sums=\('aa'\n\s+'bb'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\)")
-        self.assertRegex(text, r"b2sums=\('cc'\n\s+'dd'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\)")
+        self.assertIn('  v4l2m2m-hw-encode.patch\n\n  # Aurora: Wayland native video layers', text)
+        self.assertIn('  wayland-native-video-layers-sdr-scanout.patch\n)', text)
+        self.assertRegex(text, r"sha256sums=\('aa'\n\s+'bb'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\n\s+'[0-9a-f]{64}'\)")
+        self.assertRegex(text, r"b2sums=\('cc'\n\s+'dd'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\n\s+'[0-9a-f]{128}'\)")
 
     def test_pkgbuild_edit_refuses_an_unknown_recipe(self):
         for old in ('pkgrel=2\n', '_google_api_key=AIzaSyFAKE\n', "            'SKIP'\n"):
@@ -112,6 +116,7 @@ class FirefoxRecipeTests(unittest.TestCase):
             self.assertNotIn('wayland-shm-texture2d.patch', text)
             self.assertFalse((PACKAGE / 'wayland-shm-texture2d.patch').exists())
         self.assertIn('  v4l2m2m-hw-encode.patch\n', text)
+        self.assertIn('  wayland-native-video-layers-sdr-scanout.patch\n', text)
         self.assertIn('pref("media.use-remote-encoder.video.platform", true);\n', text)
         self.assertNotRegex(text, r'AIza')
 

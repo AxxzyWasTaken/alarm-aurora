@@ -9,7 +9,7 @@ touched it, with these PKGBUILD edits (see `edit_pkgbuild`):
   driver) and wayland-shm-texture2d.patch (SHM video frames on the Wayland
   WebRender compositor path are Texture2D, backport from Mozilla bug
   2084900); prepare() applies every *.patch source;
-- pkgrel N becomes N.4, so the rebuild replaces ALARM's firefox N;
+- pkgrel N becomes N.5, so the rebuild replaces ALARM's firefox N;
 - arch is aarch64 (the native builder's CARCH);
 - Arch's Google API key is for Arch Linux only, so it is not used: the build
   has no Google key (as any build without one);
@@ -34,11 +34,12 @@ OURS = {
     'rdd-v4l2-request.patch': 'V4L2 stateless decoders in RDD (Mozilla bug 2080696)',
     'wayland-shm-texture2d.patch': 'Wayland SHM video textures are Texture2D (Mozilla bug 2084900 backport)',
     'v4l2m2m-hw-encode.patch': 'V4L2 M2M hardware H.264/HEVC encoding in RDD',
+    'wayland-native-video-layers-sdr-scanout.patch': 'Wayland native video layers for SDR underlay/scanout on Apple Silicon (Mesa/AGX)',
 }
 # Besides PKGBUILD and LICENSE, every local file the recipe's source array
 # names is imported (local_sources), so a patch ALARM adds is never left behind.
 KEEP = ('PKGBUILD', 'LICENSE')
-SUBREL = 4
+SUBREL = 5
 
 
 def once(text, pattern, replacement, what):
