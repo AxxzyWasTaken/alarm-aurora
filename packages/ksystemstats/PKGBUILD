@@ -3,7 +3,7 @@
 pkgname=ksystemstats
 pkgver=6.8.4
 _dirver=$(echo $pkgver | cut -d. -f1-3)
-pkgrel=2
+pkgrel=3
 pkgdesc='A plugin based system monitoring daemon'
 arch=(aarch64)
 url='https://kde.org/plasma-desktop/'
@@ -28,7 +28,7 @@ groups=(plasma)
 source=(https://download.kde.org/stable/plasma/$_dirver/$pkgname-$pkgver.tar.xz
         0001-apple-silicon-gpu-cpu-sensors.patch)
 sha256sums=('393a014fc24f6d9093e4ff1170f9d4de3667fd1ee367f9ac17ff2d55b9fdb1f0'
-            '4dffb7f49c369abb11d13a2d27474736e94ab7bc64ad1cd72c63b27aaa8fdfff')
+            '8228d1828de3b9498c081c1e6596df267c4c7eb845a4df9d371eeeb5321b0e05')
 
 prepare() {
   patch -d $pkgname-$pkgver -p1 < 0001-apple-silicon-gpu-cpu-sensors.patch
