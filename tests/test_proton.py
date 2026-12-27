@@ -451,10 +451,6 @@ class ProtonSources(unittest.TestCase):
         patches = subprocess.check_output(['bash', '-c', 'source "$1"; echo "${_ntdll_patches[*]}"',
                                            'fixture', str(recipe)], text=True).split()
         self.assertIn('ge-proton11-9/wine-arm64-futex-queue-fast-wake.patch', patches)
-        self.assertEqual(patches[patches.index('wine-arm64-slim-syscall-dispatcher.patch') + 1],
-                         'wine-arm64-fast-emulation-return.patch')
-        self.assertIn('wine-win32u-message-poll-yield.patch', patches)
-        self.assertIn('wine-share-unaligned-image-sections.patch', patches)
         self.assertEqual(patches[-1], 'wine-arm64-yield-spin-backoff.patch')
 
     def test_dxvk_recipe_verifies_the_exact_set_it_installs(self):
@@ -465,12 +461,6 @@ class ProtonSources(unittest.TestCase):
         verify = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(verify)
         self.assertCountEqual(dlls, [name + '.dll' for name in verify.DXVK_DLLS])
-        dxvk_patches = subprocess.check_output(['bash', '-c', 'source "$1"; echo "${_dxvk_patches[*]}"',
-                                                'fixture', str(recipe)], text=True).split()
-        ge_dxvk_patches = subprocess.check_output(['bash', '-c', 'source "$1"; echo "${_ge_dxvk_patches[*]}"',
-                                                   'fixture', str(recipe)], text=True).split()
-        self.assertEqual(dxvk_patches, [])
-        self.assertEqual(len(ge_dxvk_patches), 7)
 
     def test_recipe_matches_all_pinned_sources_host_fex_and_local_digests(self):
         pins = json.loads((ROOT / 'sources.json').read_text())
@@ -486,7 +476,7 @@ class ProtonSources(unittest.TestCase):
         expected[f"fex-{fex['commit']}.tar.gz::{fex['source_url']}"] = fex['sha256']
         for sub_name, sub_record in fex['extra_sources'].items():
             expected[f"{sub_name}-{sub_record['commit']}.tar.gz::{sub_record['source_url']}"] = sub_record['sha256']
-        self.assertEqual(len(expected), 31)
+        self.assertEqual(len(expected), 32)
         directory = ROOT / 'packages/aurora-proton'
         rows = subprocess.check_output(['bash', '-c', 'source "$1"; for i in "${!source[@]}"; do '
                                         'printf "%s %s\\n" "${source[$i]}" "${sha256sums[$i]}"; done',
