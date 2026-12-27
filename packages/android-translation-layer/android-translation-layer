@@ -1,0 +1,31 @@
+#!/usr/bin/bash
+set -eu
+
+# ART's compiled page size and the Android ELF loader's segment alignment
+# are both 4 KiB. dex2oat and app processes need the same page size.
+pages=$(getconf PAGESIZE)
+if [[ $pages != 4096 ]]; then
+    if [[ ${_ATL_REQUESTED_4K-} == 1 ]]; then
+        echo "Android Translation Layer requires 4 KiB process pages (got $pages bytes)." >&2
+        exit 1
+    fi
+    export _ATL_REQUESTED_4K=1
+    exec /usr/bin/userpages 4k /usr/bin/android-translation-layer "$@"
+fi
+unset _ATL_REQUESTED_4K
+
+if [[ ${1-} == --open-apk ]]; then
+    # A desktop open must never turn into a list of class paths or options.
+    [[ $# == 2 && $2 == /* && $2 != *:* && -f $2 ]] || exit 2
+    zenity --question --default-cancel --no-markup --title='Run Android app?' \
+        --ok-label='Run' --text="Only run apps you trust. This app runs as your user and can access your files without Android's sandbox.
+
+$2" || exit 1
+    shift
+fi
+
+runtime=@RUNTIME@
+export PATH="$runtime/bin:$PATH"
+export LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Entries created by ATL's --install must come back through this launcher.
+exec -a /usr/bin/android-translation-layer "$runtime/bin/android-translation-layer" "$@"
