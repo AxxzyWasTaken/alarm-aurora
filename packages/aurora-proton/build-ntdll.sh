@@ -75,4 +75,4 @@ for macro in \
   }
 done
 make -j "${AURORA_BUILD_JOBS:-4}" dlls/ntdll/ntdll.so dlls/ntdll/aarch64-windows/ntdll.dll \
-  dlls/winepulse.drv/winepulse.so dlls/win32u/win32u.so
+  dlls/winepulse.drv/winepulse.so dlls/win32u/win32u.so server/wineserver
