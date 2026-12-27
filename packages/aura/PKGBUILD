@@ -1,13 +1,13 @@
 # Aurora bootloader; ordinary updates refresh ESP Stage 2, never enroll Stage 1.
 pkgname=aura
 pkgver=1.0.0b23.2
-pkgrel=1
+pkgrel=2
 pkgdesc='Aurora Silicon bootloader for Apple Silicon'
 arch=('aarch64')
 groups=('aurora-platform-apple-silicon')
 url='https://github.com/aurora-silicon/aura'
 license=('MIT' 'GPL-2.0-only')
-_commit=c4de841f0bb7688824ddddbe892be85ed1edf91e
+_commit=f9939cd423201bb1011af23fb8be1e38338fd360
 _stage1_commit=11f47bfdc777da4dbbc44524ffe83883099c4c5e
 # 1 once the pinned source has no monitor (aura#77); prepare() checks it. Such an
 # aura moves the kernel into the CTXR window, so it requires a kernel built with
@@ -33,7 +33,7 @@ source=("aura::git+$url.git#commit=$_commit"
         "$_stage1_release_zip::$url/releases/download/$_stage1_release_tag/$_stage1_release_zip"
         build-qualification.json
         validate-qualification.py)
-sha256sums=('SKIP' 'SKIP' '90902aa61de9605018638f7d6c4b18e8e8f1afc72775f70621278c319962a2e4' '7479fccd05e14277446eb2fa094efcd553de70e1ddafe7b48b5cc6dd0251f544' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
+sha256sums=('SKIP' 'SKIP' '90902aa61de9605018638f7d6c4b18e8e8f1afc72775f70621278c319962a2e4' 'fe116cbe79a2b192b23cf1a5dbf8fc45ac0cbec5d99b7fb39af9e10d2fad4061' 'd89f89a68105e4663bdf14bf9d4d70f3fad79538a4c566e8fae73c0b40a9be26')
 prepare() {
   rustup toolchain install stable --profile minimal --target aarch64-unknown-none-softfloat
   [[ $(git -C aura rev-parse HEAD) == "$_commit" ]]

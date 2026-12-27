@@ -14,13 +14,13 @@ def output(*arguments):
     return subprocess.check_output(arguments, text=True, env={**os.environ, "LC_ALL": "C"})
 
 
-def properties(path, require_symbols=True):
+def properties(path):
     header = output("readelf", "--file-header", "--wide", str(path))
     if not all(value in header for value in ("ELF64", "little endian", "AArch64")):
-        raise ValueError(f"not a native little-endian AArch64 ELF64 binary: {path}")
+        raise ValueError(f"not a native little-endian AArch64 ELF64 library: {path}")
     symbols = {line.split()[0] for line in output(
         "nm", "-D", "--defined-only", "--format=posix", str(path)).splitlines() if line.strip()}
-    if require_symbols and not symbols:
+    if not symbols:
         raise ValueError(f"no exported interface in {path}")
     dynamic = output("readelf", "--dynamic", "--wide", str(path))
     needed = set(re.findall(r"\(NEEDED\).*Shared library: \[(.*?)\]", dynamic))
@@ -69,25 +69,6 @@ def verify(original, replacement):
     if final[:3] != after[:3] or final[3] != before[3]:
         raise ValueError("runtime-path restoration changed the library interface")
     print(f"Verified {len(after[0])} exports, NEEDED={','.join(sorted(after[1]))}, "
-          f"GLIBC floor={'.'.join(map(str, glibc_floor(after[2])))}, runtime path={before[3]}")
-
-
-def verify_executable(original, replacement):
-    before = properties(original, require_symbols=False)
-    after = properties(replacement, require_symbols=False)
-    if not after[1] <= before[1]:
-        raise ValueError(f"replacement adds runtime libraries: {sorted(after[1] - before[1])}")
-    if glibc_floor(after[2]) > glibc_floor(before[2]):
-        raise ValueError(f"replacement raises GLIBC requirements: {glibc_floor(before[2])} "
-                         f"-> {glibc_floor(after[2])}")
-    special = lambda values: {value for value in values if not re.fullmatch(r"GLIBC_\d+(?:\.\d+)+", value)}
-    if not special(after[2]) <= special(before[2]):
-        raise ValueError(f"replacement adds GLIBC ABI requirements: {sorted(special(after[2]) - special(before[2]))}")
-    restore_rpath(before[3], replacement, after[3])
-    final = properties(replacement, require_symbols=False)
-    if final[1:3] != after[1:3] or final[3] != before[3]:
-        raise ValueError("runtime-path restoration changed the executable interface")
-    print(f"Verified executable NEEDED={','.join(sorted(after[1]))}, "
           f"GLIBC floor={'.'.join(map(str, glibc_floor(after[2])))}, runtime path={before[3]}")
 
 
@@ -226,8 +207,6 @@ def verify_graphics(original_dir, replacement_dir, wine_windows_dir, dlls):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--executable", action="store_true",
-                        help="Verify a native ELF executable (e.g. wineserver) without requiring exported symbols.")
     mode.add_argument("--fex-wine", action="store_true",
                         help="Verify libarm64ecfex and libwow64fex DLL + Unix pairs between GE and built wine libdirs.")
     mode.add_argument("--arm64x", action="store_true",
@@ -255,9 +234,7 @@ def main():
         arguments.replacement.write_text(json.dumps(files, indent=2) + "\n")
         print(f"Verified {len(files)} DLLs, {sum(item['thunks'] for item in files.values())} ARM64X import thunks")
         return
-    if arguments.executable:
-        verify_executable(arguments.original, arguments.replacement)
-    elif arguments.fex_wine:
+    if arguments.fex_wine:
         verify_fex_wine(arguments.original, arguments.replacement)
     else:
         verify(arguments.original, arguments.replacement)

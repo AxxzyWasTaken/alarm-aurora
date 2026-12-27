@@ -4,14 +4,14 @@
 pkgbase=aurora-steam-native
 pkgname=(aurora-steam-native steam)
 epoch=1
-pkgver=0.r202612262001.46c1b9a2f3a
-pkgrel=1
+pkgver=0.r202612202008.048670c2edc
+pkgrel=2
 pkgdesc="Valve's native ARM64 Steam client in a 4 KiB page process tree"
 arch=('aarch64')
 url='https://github.com/aurora-silicon/aurora-steam-native'
 license=('MIT')
-_commit=46c1b9a2f3a37ae19d53c7c15f39f1222eccf335
-_sha256=e5f47048deba86084a33c0b05775386b0c9c97741b38dd700642474a396d935e
+_commit=048670c2edc9e220a12d503079c1d89843ef4973
+_sha256=46be386010e2fcde1ab4f4ae03d1d4d016580749a3a38db7b6d82460d1f33740
 _lib=/usr/lib/aurora-steam-native
 _proton=/usr/share/aurora-proton/current
 makedepends=('ffmpeg' 'libva' 'pkgconf')
@@ -59,8 +59,7 @@ check() {
   local t
   for t in tests/test-steam-native4k-launch-env.py tests/test-offline-installer.py \
            tests/test-aurora-play-settings.py tests/test-aurora-core-pinner.py \
-           tests/test-aurora-fex-vk.py tests/test-steam-helper-modes.py \
-           tests/test-steam-default-proton.py tests/test-cpu-topology.py; do
+           tests/test-aurora-fex-vk.py tests/test-steam-helper-modes.py; do
     python3 -I "$t"
   done
   python3 -I "$srcdir/test-play.py" bin/aurora-play
@@ -89,7 +88,6 @@ package_aurora-steam-native() {
   make -C shader-cache install DESTDIR="$pkgdir" libexecdir="$_lib/libexec"
   test -x "$pkgdir$_lib/libexec/steam-shader-cache.so"
   install -Dm755 libexec/aurora-core-pinner "$pkgdir$_lib/libexec/aurora-core-pinner"
-  install -Dm755 libexec/aurora-cpu-topology "$pkgdir$_lib/libexec/aurora-cpu-topology"
   install -Dm644 share/applications/steam-native-arm64.desktop "$pkgdir$_lib/share/applications/steam-native-arm64.desktop"
   install -Dm644 share/applications/org.aurorasilicon.Play.desktop "$pkgdir$_lib/share/applications/org.aurorasilicon.Play.desktop"
   install -Dm644 share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg "$pkgdir$_lib/share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg"
@@ -105,7 +103,6 @@ package_aurora-steam-native() {
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 docs/fex-vulkan-thunks.md "$pkgdir/usr/share/doc/$pkgname/fex-vulkan-thunks.md"
   install -Dm644 docs/heterogeneous-core-pinner.md "$pkgdir/usr/share/doc/$pkgname/heterogeneous-core-pinner.md"
-  install -Dm644 docs/cpu-topology.md "$pkgdir/usr/share/doc/$pkgname/cpu-topology.md"
 }
 
 package_steam() {
