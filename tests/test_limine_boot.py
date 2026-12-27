@@ -764,6 +764,14 @@ fi
         head = (self.esp / 'limine.conf').read_text().splitlines()[1:3]
         self.assertEqual(head, ['timeout: 7', 'default_entry: 1'])
 
+    def test_unset_grub_timeout_vars_still_produce_quiet_one_second_menu(self):
+        write(self.grub, 'GRUB_CMDLINE_LINUX="rootflags=subvol=root"\n'
+              'GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 console=tty0"\n')
+        write(self.esp / 'Aurora/limine/state', 'pending\n')
+        self.update()
+        head = (self.esp / 'limine.conf').read_text().splitlines()[1:4]
+        self.assertEqual(head, ['timeout: 1', 'quiet: yes', 'default_entry: 1'])
+
     def test_a_failed_command_line_leaves_the_menu_alone(self):
         write(self.esp / 'Aurora/limine/state', 'pending\n')
         menu = write(self.esp / 'limine.conf', 'previous menu\n')

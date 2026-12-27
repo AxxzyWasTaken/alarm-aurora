@@ -94,10 +94,23 @@ class BootSplashTests(unittest.TestCase):
     def test_grub_stays_on_the_console_unless_the_owner_chose(self):
         arch = 'GRUB_TIMEOUT=5\nGRUB_TIMEOUT_STYLE=menu\n#GRUB_TERMINAL_OUTPUT=console'
         self.assertEqual(grub(arch), ['console', 'hidden', '1'])
-        # The owner's own choices win.
+        # Unset or empty defaults (e.g. Limine-native images without grub's
+        # default file) resolve to GRUB's built-in menu + 5 and must become
+        # hidden + 1 too, so limine-visible and aurora-limine-update do not
+        # fall back to a visible 5-second menu.
+        self.assertEqual(grub(''), ['console', 'hidden', '1'])
+        self.assertEqual(grub('GRUB_CMDLINE_LINUX="rootflags=subvol=root"'), ['console', 'hidden', '1'])
+        self.assertEqual(grub('GRUB_TIMEOUT=""\nGRUB_TIMEOUT_STYLE=""'), ['console', 'hidden', '1'])
+        self.assertEqual(grub('GRUB_TIMEOUT=5'), ['console', 'hidden', '1'])
+        self.assertEqual(grub('GRUB_TIMEOUT_STYLE=menu'), ['console', 'hidden', '1'])
+        # The owner's own choices win, even when only one variable is set.
         self.assertEqual(grub(arch + '\nGRUB_TERMINAL_OUTPUT=gfxterm'), ['gfxterm', 'hidden', '1'])
         self.assertEqual(grub('GRUB_TIMEOUT=5\nGRUB_TIMEOUT_STYLE=countdown'), ['console', 'countdown', '5'])
         self.assertEqual(grub('GRUB_TIMEOUT=10\nGRUB_TIMEOUT_STYLE=menu'), ['console', 'menu', '10'])
+        self.assertEqual(grub('GRUB_TIMEOUT=10'), ['console', '', '10'])
+        self.assertEqual(grub('GRUB_TIMEOUT=-1'), ['console', '', '-1'])
+        self.assertEqual(grub('GRUB_TIMEOUT=0'), ['console', '', '0'])
+        self.assertEqual(grub('GRUB_TIMEOUT_STYLE=countdown'), ['console', 'countdown', ''])
         self.assertEqual(grub('GRUB_TIMEOUT=0\nGRUB_TIMEOUT_STYLE=hidden'), ['console', 'hidden', '0'])
         pkgbuild = (BOOT/'PKGBUILD').read_text()
         self.assertIn('install -Dm644 40-aurora-console.cfg "$pkgdir/etc/default/grub.d/40-aurora-console.cfg"', pkgbuild)
