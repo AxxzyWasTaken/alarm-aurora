@@ -1,0 +1,240 @@
+From 645c8e5f4ebbe53a6564d3705e08bf94538b403c Mon Sep 17 00:00:00 2001
+From: BL3IP <230514768+BL3IP@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:05:57 -0500
+Subject: [PATCH 1/3] avcodec/v4l2_m2m: add an MJPEG decoder
+
+Add mjpeg_v4l2m2m for V4L2 stateful JPEG decoders, such as the JPEG
+engines of Apple silicon SoCs.
+
+Those drivers call the coded format V4L2_PIX_FMT_JPEG or MJPEG, so take
+whichever one the driver lists. They decode to the size padded to whole
+MCUs and report the image within it as the compose rectangle: read it
+there, as an image can come without a container that knows its size. The
+colour space is sRGB with a BT.601 matrix; that is not RGB data.
+
+An engine may refuse an image, such as a progressive one. The packet then
+comes back with an error and no frame. Return AVERROR_INVALIDDATA for it,
+as the software decoder does, so that callers notice: ffmpeg otherwise
+writes an empty file and exits with 0.
+
+Drivers queue the EOS event before they hand out the last buffer. Waiting
+for the event can end the stream one image early, so rely on the buffer
+flag, which these drivers set.
+
+Signed-off-by: BL3IP <230514768+BL3IP@users.noreply.github.com>
+---
+ configure                 |  1 +
+ libavcodec/Makefile       |  1 +
+ libavcodec/allcodecs.c    |  1 +
+ libavcodec/v4l2_buffers.c |  9 ++++++++-
+ libavcodec/v4l2_context.c | 18 ++++++++++++++++--
+ libavcodec/v4l2_m2m.h     |  3 +++
+ libavcodec/v4l2_m2m_dec.c | 35 ++++++++++++++++++++++++++++++++++-
+ 7 files changed, 64 insertions(+), 4 deletions(-)
+
+diff --git a/configure b/configure
+index d6d36fa..1972223 100755
+--- a/configure
++++ b/configure
+@@ -3727,6 +3727,7 @@ vp9_vaapi_encoder_select="vaapi_encode"
+ vp9_qsv_encoder_deps="libmfx MFX_CODEC_VP9"
+ vp9_qsv_encoder_select="qsvenc"
+ vp9_v4l2m2m_decoder_deps="v4l2_m2m vp9_v4l2_m2m"
++mjpeg_v4l2m2m_decoder_deps="v4l2_m2m"
+ prores_v4l2m2m_decoder_deps="v4l2_m2m"
+ prores_v4l2m2m_encoder_deps="v4l2_m2m"
+ amf_capture_filter_deps="amf"
+diff --git a/libavcodec/Makefile b/libavcodec/Makefile
+index 10ea0a5..f887f74 100644
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -538,6 +538,7 @@ OBJS-$(CONFIG_MJPEG_ENCODER)           += mjpegenc.o mjpegenc_common.o \
+ OBJS-$(CONFIG_MJPEGB_DECODER)          += mjpegbdec.o
+ OBJS-$(CONFIG_MJPEG_CUVID_DECODER)     += cuviddec.o
+ OBJS-$(CONFIG_MJPEG_QSV_ENCODER)       += qsvenc_jpeg.o
++OBJS-$(CONFIG_MJPEG_V4L2M2M_DECODER)   += v4l2_m2m_dec.o
+ OBJS-$(CONFIG_MJPEG_VAAPI_ENCODER)     += vaapi_encode_mjpeg.o
+ OBJS-$(CONFIG_MLP_DECODER)             += mlpdec.o mlpdsp.o
+ OBJS-$(CONFIG_MLP_ENCODER)             += mlpenc.o mlp.o
+diff --git a/libavcodec/allcodecs.c b/libavcodec/allcodecs.c
+index 5d72ee8..17f2e90 100644
+--- a/libavcodec/allcodecs.c
++++ b/libavcodec/allcodecs.c
+@@ -379,6 +379,7 @@ extern const FFCodec ff_vp8_v4l2m2m_decoder;
+ extern const FFCodec ff_vp9_decoder;
+ extern const FFCodec ff_vp9_rkmpp_decoder;
+ extern const FFCodec ff_vp9_v4l2m2m_decoder;
++extern const FFCodec ff_mjpeg_v4l2m2m_decoder;
+ extern const FFCodec ff_prores_v4l2m2m_decoder;
+ extern const FFCodec ff_vqa_decoder;
+ extern const FFCodec ff_vqc_decoder;
+diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
+index 088ee3a..322fff9 100644
+--- a/libavcodec/v4l2_buffers.c
++++ b/libavcodec/v4l2_buffers.c
+@@ -100,6 +100,9 @@ static enum AVColorPrimaries v4l2_get_color_primaries(V4L2Buffer *buf)
+         buf->context->format.fmt.pix_mp.ycbcr_enc:
+         buf->context->format.fmt.pix.ycbcr_enc;
+ 
++    if (cs == V4L2_COLORSPACE_SRGB)
++        return AVCOL_PRI_BT709;
++
+     switch(ycbcr) {
+     case V4L2_YCBCR_ENC_XV709:
+     case V4L2_YCBCR_ENC_709: return AVCOL_PRI_BT709;
+@@ -153,7 +156,11 @@ static enum AVColorSpace v4l2_get_color_space(V4L2Buffer *buf)
+         buf->context->format.fmt.pix.ycbcr_enc;
+ 
+     switch(cs) {
+-    case V4L2_COLORSPACE_SRGB: return AVCOL_SPC_RGB;
++    case V4L2_COLORSPACE_SRGB:
++        /* JPEG images: sRGB colours, stored as BT.601 YCbCr */
++        if (ycbcr == V4L2_YCBCR_ENC_601)
++            return AVCOL_SPC_BT470BG;
++        return AVCOL_SPC_RGB;
+     case V4L2_COLORSPACE_REC709: return AVCOL_SPC_BT709;
+     case V4L2_COLORSPACE_470_SYSTEM_M: return AVCOL_SPC_FCC;
+     case V4L2_COLORSPACE_470_SYSTEM_BG: return AVCOL_SPC_BT470BG;
+diff --git a/libavcodec/v4l2_context.c b/libavcodec/v4l2_context.c
+index 3b3f4d5..da002cf 100644
+--- a/libavcodec/v4l2_context.c
++++ b/libavcodec/v4l2_context.c
+@@ -409,6 +409,12 @@ dequeue:
+ #endif
+         }
+ 
++        if (V4L2_TYPE_IS_OUTPUT(ctx->type) && (buf.flags & V4L2_BUF_FLAG_ERROR) &&
++            ctx->av_codec_id == AV_CODEC_ID_MJPEG) {
++            av_log(logger(ctx), AV_LOG_ERROR, "the driver could not decode an image\n");
++            ctx_to_m2mctx(ctx)->refused++;
++        }
++
+         avbuf = &ctx->buffers[buf.index];
+         avbuf->status = V4L2BUF_AVAILABLE;
+         avbuf->buf = buf;
+@@ -561,10 +567,14 @@ static int v4l2_get_coded_format(V4L2Context* ctx, uint32_t *p)
+         if (fdesc.pixelformat == v4l2_fmt)
+             break;
+ 
++        /* Drivers name one JPEG image per buffer either MJPEG or JPEG. */
++        if (ctx->av_codec_id == AV_CODEC_ID_MJPEG && fdesc.pixelformat == V4L2_PIX_FMT_JPEG)
++            break;
++
+         fdesc.index++;
+     }
+ 
+-    *p = v4l2_fmt;
++    *p = fdesc.pixelformat;
+ 
+     return 0;
+ }
+@@ -650,8 +660,12 @@ int ff_v4l2_context_dequeue_frame(V4L2Context* ctx, AVFrame* frame, int timeout)
+      */
+     avbuf = v4l2_dequeue_v4l2buf(ctx, timeout);
+     if (!avbuf) {
+-        if (ctx->done)
++        if (ctx->done) {
++            /* collect the last packets, some may have been refused */
++            while (v4l2_dequeue_v4l2buf(&ctx_to_m2mctx(ctx)->output, 0))
++                ;
+             return AVERROR_EOF;
++        }
+ 
+         return AVERROR(EAGAIN);
+     }
+diff --git a/libavcodec/v4l2_m2m.h b/libavcodec/v4l2_m2m.h
+index 4ba33dc..36eb23b 100644
+--- a/libavcodec/v4l2_m2m.h
++++ b/libavcodec/v4l2_m2m.h
+@@ -58,6 +58,9 @@ typedef struct V4L2m2mContext {
+     int draining;
+     AVPacket buf_pkt;
+ 
++    /* MJPEG decoding: images the driver refused, not reported to the caller yet */
++    int refused;
++
+     /* Reference to a frame. Only used during encoding */
+     AVFrame *frame;
+ 
+diff --git a/libavcodec/v4l2_m2m_dec.c b/libavcodec/v4l2_m2m_dec.c
+index 829ebea..a5a2a15 100644
+--- a/libavcodec/v4l2_m2m_dec.c
++++ b/libavcodec/v4l2_m2m_dec.c
+@@ -81,6 +81,13 @@ static int v4l2_try_start(AVCodecContext *avctx)
+             capture->height = selection.r.height;
+             capture->width  = selection.r.width;
+         }
++    } else if (avctx->codec_id == AV_CODEC_ID_MJPEG) {
++        /* The image size is in the packet: ask for it, not for the padded size. */
++        selection.target = V4L2_SEL_TGT_COMPOSE;
++        if (!ioctl(s->fd, VIDIOC_G_SELECTION, &selection)) {
++            capture->height = selection.r.height;
++            capture->width  = selection.r.width;
++        }
+     }
+ 
+     /* 4. init the capture context now that we have the capture format */
+@@ -123,6 +130,13 @@ static int v4l2_prepare_decoder(V4L2m2mContext *s)
+         }
+     }
+ 
++    /*
++     * JPEG drivers mark the last buffer. The event can arrive just before it,
++     * and would then end the stream one image early.
++     */
++    if (s->avctx->codec_id == AV_CODEC_ID_MJPEG)
++        return 0;
++
+     memset(&sub, 0, sizeof(sub));
+     sub.type = V4L2_EVENT_EOS;
+     ret = ioctl(s->fd, VIDIOC_SUBSCRIBE_EVENT, &sub);
+@@ -133,6 +147,19 @@ static int v4l2_prepare_decoder(V4L2m2mContext *s)
+     return 0;
+ }
+ 
++/* Wait for a frame; before the end, report the images the driver refused. */
++static int v4l2_wait_frame(V4L2m2mContext *s, AVFrame *frame)
++{
++    int ret = ff_v4l2_context_dequeue_frame(&s->capture, frame, -1);
++
++    if (ret == AVERROR_EOF && s->refused) {
++        s->refused--;
++        return AVERROR_INVALIDDATA;
++    }
++
++    return ret;
++}
++
+ static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+ {
+     V4L2m2mContext *s = ((V4L2m2mPriv*)avctx->priv_data)->context;
+@@ -140,6 +167,11 @@ static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+     V4L2Context *const output = &s->output;
+     int ret;
+ 
++    if (s->refused) {
++        s->refused--;
++        return AVERROR_INVALIDDATA;
++    }
++
+     if (!s->buf_pkt.size) {
+         ret = ff_decode_get_packet(avctx, &s->buf_pkt);
+         if (ret < 0) {
+@@ -172,7 +204,7 @@ static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+     }
+ 
+ dequeue:
+-    return ff_v4l2_context_dequeue_frame(capture, frame, -1);
++    return v4l2_wait_frame(s, frame);
+ fail:
+     av_packet_unref(&s->buf_pkt);
+     return ret;
+@@ -282,4 +314,5 @@ M2MDEC(h263,  "H.263", AV_CODEC_ID_H263,       NULL);
+ M2MDEC(vc1 ,  "VC1",   AV_CODEC_ID_VC1,        NULL);
+ M2MDEC(vp8,   "VP8",   AV_CODEC_ID_VP8,        NULL);
+ M2MDEC(vp9,   "VP9",   AV_CODEC_ID_VP9,        NULL);
++M2MDEC(mjpeg, "MJPEG", AV_CODEC_ID_MJPEG,      NULL);
+ M2MDEC(prores, "ProRes", AV_CODEC_ID_PRORES,    NULL);
+-- 
+2.56.1
+

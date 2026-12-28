@@ -13,6 +13,9 @@ FFMPEG_PATCHES = [
     'ffmpeg-first-packet-headers.patch',
     'ffmpeg-v4l2-early-eof.patch',
     'ffmpeg-v4l2-output-color.patch',
+    'ffmpeg-v4l2-mjpeg-decoder.patch',
+    'ffmpeg-v4l2-mjpeg-encoder.patch',
+    'ffmpeg-v4l2-mjpeg-size-change.patch',
 ]
 GST_PATCHES = ['0001-v4l2-add-ProRes-decoder-and-encoder.patch',
                '0002-v4l2videodec-switch-to-a-supported-capture-format-be.patch',
@@ -50,7 +53,7 @@ class ProResV4l2Tests(unittest.TestCase):
         text = (ROOT / 'packages/ffmpeg/PKGBUILD').read_text()
         self.assertIn('    --enable-v4l2-m2m \\\n', text)
         # ALARM's 2:9.1-4; the Aurora pkgrel sorts above it.
-        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-4.1')
+        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-4.2')
         # Record the x265 soname so pacman -Syu refuses an incompatible x265 upgrade.
         pkg_fn = recipe('ffmpeg', 'declare -f package')
         self.assertIn('libx265.so', pkg_fn)
