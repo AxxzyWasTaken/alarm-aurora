@@ -1,6 +1,6 @@
 pkgname=aurora-system-fixes
 pkgver=1
-pkgrel=34
+pkgrel=35
 pkgdesc='Aurora systemd drop-ins awaiting named upstream fixes'
 arch=('any')
 url='https://github.com/aurora-silicon/alarm-aurora'
@@ -12,6 +12,7 @@ source=(malcontent-signal.conf malcontent-webd-update-signal.conf LICENSE 50-aft
         62-aurora-gpu-render-only.rules aurora-wake-for-network 63-aurora-wake-for-network.rules
         63-aurora-wake-usb-hid.rules
         90-aurora-reboot-watchdog.conf 64-aurora-trackpad-clicks.rules
+        65-aurora-usb-bdi-strict-limit.rules
         aurora-power-defaults.service
         85-aurora-brcmfmac-powersave.conf
         60_aurora-apple-keys.gschema.override
@@ -39,6 +40,7 @@ sha256sums=('d4e37dcfda529120f3a0e24e8b60fea6e16e4fb115a91e77bf1d03565f2621c5' '
             '3b56dc068cde8dc880a10e4fb3ecb0202a7486e30dc1b9dec0751bfdca802810'
             '63ff486b0b413a27da093e16f61c22c31f76b4429877980e4f8b0789c86828a9'
             'dffdbfc709f0022c719af09fc2c938e7e78e4d4a48556b9e7f5c53b10d1da4b1'
+            '5b942ef2493a767c60da6623c5a20fceec203d6cd940f81fcdcd4d943e655139'
             '056719d6fb9b560c0f63bff70a978efe84a4d48bdf63bb6cf1bd8c3b4127378e'
             'c97d450173ebbd43d302d29be203e4de8d53aa068783409859b15f88df4bea9f'
             '3b070f509b229a9e47ebc621fd1399072db1223c84158592911ba4c8c65ab942'
@@ -74,6 +76,9 @@ package() {
   install -Dm644 63-aurora-wake-usb-hid.rules "$pkgdir/usr/lib/udev/rules.d/63-aurora-wake-usb-hid.rules"
   # Trackpad clicks from the host, as macOS does, where the MTP trackpad has a haptic actuator.
   install -Dm644 64-aurora-trackpad-clicks.rules "$pkgdir/usr/lib/udev/rules.d/64-aurora-trackpad-clicks.rules"
+  # Bound USB block devices' dirty writeback ratio so sustained external writes
+  # cannot fill the global dirty cap and stall internal NVMe writes/fsyncs.
+  install -Dm644 65-aurora-usb-bdi-strict-limit.rules "$pkgdir/usr/lib/udev/rules.d/65-aurora-usb-bdi-strict-limit.rules"
   install -Dm644 66-aurora-ddc-i2c.rules "$pkgdir/usr/lib/udev/rules.d/66-aurora-ddc-i2c.rules"
   install -Dm644 binfmt-eager-mount.conf \
     "$pkgdir/usr/lib/systemd/system/systemd-binfmt.service.d/50-aurora-eager-mount.conf"

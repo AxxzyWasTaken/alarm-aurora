@@ -1,0 +1,7 @@
+# Bound USB-attached block devices with strict_limit so sustained external
+# writes cannot fill the global dirty writeback cap and stall interactive
+# writes or fsyncs to the internal NVMe root filesystem.
+# 40% keeps enough writeback buffer for full USB SSD throughput while
+# reserving 60% of global dirty headroom for internal NVMe.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", SUBSYSTEMS=="usb", \
+  ATTR{bdi/max_ratio}="40", ATTR{bdi/strict_limit}="1"

@@ -340,5 +340,20 @@ esac
         self.assertIn("'vulkan-mesa-implicit-layers'", mesa_pkg)
 
 
+    def test_usb_block_devices_cap_dirty_writeback_ratio(self):
+        directory = ROOT / 'packages' / 'aurora-system-fixes'
+        text = (directory / '65-aurora-usb-bdi-strict-limit.rules').read_text()
+        self.assertIn('SUBSYSTEM=="block"', text)
+        self.assertIn('ENV{DEVTYPE}=="disk"', text)
+        self.assertIn('SUBSYSTEMS=="usb"', text)
+        self.assertIn('ATTR{bdi/max_ratio}="40"', text)
+        self.assertIn('ATTR{bdi/strict_limit}="1"', text)
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / 'pkg'
+            subprocess.run(['bash', '-ec', 'source PKGBUILD; pkgdir=$1; package',
+                            'bash', str(stage)], cwd=directory, check=True)
+            self.assertTrue((stage / 'usr/lib/udev/rules.d/65-aurora-usb-bdi-strict-limit.rules').is_file())
+
+
 if __name__ == '__main__':
     unittest.main()
