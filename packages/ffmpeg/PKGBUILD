@@ -33,7 +33,7 @@
 
 pkgname=ffmpeg
 pkgver=9.1
-pkgrel=4.1
+pkgrel=4.2
 epoch=2
 pkgdesc='Complete solution to record, convert and stream audio and video'
 arch=(aarch64)
@@ -152,6 +152,10 @@ source=(
   ffmpeg-first-packet-headers.patch
   ffmpeg-v4l2-early-eof.patch
   ffmpeg-v4l2-output-color.patch
+  # Aurora: V4L2 mem2mem MJPEG decoder and encoder (mjpeg_v4l2m2m)
+  ffmpeg-v4l2-mjpeg-decoder.patch
+  ffmpeg-v4l2-mjpeg-encoder.patch
+  ffmpeg-v4l2-mjpeg-size-change.patch
 )
 b2sums=('e1aaa1362a3c5bdc4db84bae74d5df76c30f78cfe2be44bd210f0891deb5816a25be1fe9b2a945dfa46b7776d943a544930b3831fd2bc3505d8f69673ecd5349'
         'e5f7b79f7731be9ee5a7280a9221fb531ac5a2d9820fc5870b68b0eabea667dfbe8f39f41c1e1763a4c84982896afaa54c81ff57847d203b70afafd726689e5d'
@@ -162,7 +166,10 @@ b2sums=('e1aaa1362a3c5bdc4db84bae74d5df76c30f78cfe2be44bd210f0891deb5816a25be1fe
         'cc36b21080ab5bb651c79838561b47a5a3f6b27950098650ba2fa1e7429eaa73a587597630460a500bb1c97e5b8cc6c24cb50d43b9bc4f414e51829d8c6afaab'
         '6f5145a48aaf78e9e40cf9b292d4562ca44e712e2d511f02b093f68fe4a548e649da50cd044bf98c6efac0f028e98709d874bb5302cfb52597661191228851ec'
         '79b629a022dc485f27745f67a777ea42c813d1efa66d46807500361a1777e94962ab41817c48b245633130e94bf404d718d950e6dd503073ce45a15e8c3b4fad'
-        '095d91e2569942796a9830d50837198f06790e0804e1d9c2cea6f371b6196587d0004c7b13a421591aa7d88109be0f05d734e7864b16aac6b9f625d11a5a5464')
+        '095d91e2569942796a9830d50837198f06790e0804e1d9c2cea6f371b6196587d0004c7b13a421591aa7d88109be0f05d734e7864b16aac6b9f625d11a5a5464'
+        '459b3985daf5dad546e67ab79b4fe7982304f307ba0089e560e7640c66271bf2f9ad8b4ccc4a11e2d76a758f9834ded183b4bb94bfba5ecd037af997da1f5f41'
+        '3efbac45c8bbb7aeaa864e456d5ac1a0a295157b4e12d2ab918476aeafd3a17a89782f4016a154a962a1821eadf4ba7158beeff1cc9b2d763a12c2b799f040c6'
+        '7fb23e21b0315f4dda2fcdb1a97f11fb3aa8f4252d1391f22f895915e8efe7d83ccf8d6ba64014835879f52f74138ab22b397f9dd0c788b80bb5fa898c9b9a5a')
 
 prepare() {
   cd ffmpeg
@@ -183,6 +190,11 @@ prepare() {
   git apply -3 ../ffmpeg-first-packet-headers.patch
   git apply -3 ../ffmpeg-v4l2-early-eof.patch
   git apply -3 ../ffmpeg-v4l2-output-color.patch
+
+  # Aurora: V4L2 mem2mem MJPEG decoder and encoder (mjpeg_v4l2m2m)
+  git apply -3 ../ffmpeg-v4l2-mjpeg-decoder.patch
+  git apply -3 ../ffmpeg-v4l2-mjpeg-encoder.patch
+  git apply -3 ../ffmpeg-v4l2-mjpeg-size-change.patch
 }
 
 build() {
