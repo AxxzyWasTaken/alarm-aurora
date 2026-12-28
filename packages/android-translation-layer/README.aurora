@@ -1,0 +1,21 @@
+Run a trusted APK in your Wayland session
+
+    android-translation-layer /path/to/app.apk
+
+You can also select Android Translation Layer from the file manager's
+Open With menu. The desktop launcher asks before starting an app.
+
+APKs run with your Linux account's permissions. Android's application
+sandbox and permission prompts do not protect your files. Open only APKs
+you trust. Use a unique filename for each app. By default ATL shares data
+between files with the same name under ~/.local/share/android_translation_layer/.
+
+The launcher uses Aurora's userpages tool on 16 KiB kernels. ART, dex2oat
+and Android native libraries need 4 KiB process pages. To check support,
+run "userpages 4k getconf PAGESIZE" and look for 4096. No Android system
+image or binder module is required. Apps that need missing Android APIs,
+Google services or a different CPU architecture may fail.
+
+For a portrait window try
+
+    android-translation-layer /path/to/app.apk -w 394 -h 730

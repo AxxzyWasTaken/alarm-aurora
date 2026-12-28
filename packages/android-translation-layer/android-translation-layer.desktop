@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Android Translation Layer
+Comment=Run a trusted Android app on Linux
+Exec=/usr/bin/android-translation-layer --open-apk %f
+TryExec=/usr/bin/android-translation-layer
+Icon=application-vnd.android.package-archive
+MimeType=application/vnd.android.package-archive;
+NoDisplay=true
+Terminal=false

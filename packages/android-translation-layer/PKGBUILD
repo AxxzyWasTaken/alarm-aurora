@@ -1,0 +1,67 @@
+pkgname=android-translation-layer
+pkgver=0.r20261212.2db8158
+pkgrel=1
+pkgdesc='Run trusted Android apps with native Linux graphics and GTK'
+arch=(aarch64)
+url='https://gitlab.com/android_translation_layer/android_translation_layer'
+license=('GPL-3.0-only' 'GPL-2.0-only WITH Classpath-exception-2.0' 'Apache-2.0' 'BSD-3-Clause' 'BSD-2-Clause' 'ISC' 'MIT')
+_atl=2db81583224fa23503ef38ada9dcc25340a5652a
+_art=381138f574985b593eaaa64ad5660cfc4040d4b4
+_bionic=764bd6c823fb1270dd1f19f4d23570fc7e4c7e43
+_group=https://gitlab.com/android_translation_layer
+_maven=https://repo.maven.apache.org/maven2
+_runtime=/usr/lib/$pkgname
+depends=(alsa-lib bash cairo expat ffmpeg fontconfig gdk-pixbuf2 glib2 glibc graphene
+         'gtk4>=4.14' gtk4-layer-shell icu libatomic libbsd libcap libdrm libelf libgcc
+         libglvnd libgudev libpng libportal libsecret libspeechd libstdc++ 'libunwind>=1.8'
+         libx11 libxext lz4 openssl pango sqlite vulkan-icd-loader wayland webkitgtk-6.0
+         xz zenity zlib)
+makedepends=(glib2-devel jdk17-openjdk meson openxr python unzip valgrind vulkan-headers
+             wayland-protocols zip)
+checkdepends=(desktop-file-utils)
+source=("$_group/android_translation_layer/-/archive/$_atl/android_translation_layer-$_atl.tar.gz"
+        "$_group/art_standalone/-/archive/$_art/art_standalone-$_art.tar.gz"
+        "$_group/bionic_translation/-/archive/$_bionic/bionic_translation-$_bionic.tar.gz"
+        'vixl-8.0.0.tar.gz::https://codeload.github.com/Linaro/vixl/tar.gz/refs/tags/8.0.0'
+        'wolfssl-5.9.6-stable.tar.gz::https://codeload.github.com/wolfSSL/wolfssl/tar.gz/refs/tags/v5.9.6-stable'
+        "$_maven/org/ow2/asm/asm/9.8/asm-9.8.jar"
+        "$_maven/org/ow2/asm/asm-tree/9.8/asm-tree-9.8.jar"
+        "$_maven/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar"
+        android-translation-layer android-translation-layer.desktop
+        build-atl check-atl test-launcher vixl.mk README.aurora egl-back-buffer.patch)
+noextract=(asm-9.8.jar asm-tree-9.8.jar java-getopt-1.0.13.jar)
+sha256sums=('f6545f2807726971bff6e6c64bad014f0b4236c822dbc01c90db541a858f1162'
+            '1db6a4556ffac6d7e19a6249bab76904b582203989de85cfcd4052898e133b91'
+            'c881a782bb345f409f916e9cd15a235e8b14f34cfe94bb536895f741e89b3825'
+            '6aebbebcd9b66686ea246b450af529e1fc50fe25209522cc9ab42beae2377d38'
+            'e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2'
+            '876eab6a83daecad5ca67eb9fcabb063c97b5aeb8cf1fca7a989ecde17522051'
+            '14b7880cb7c85eed101e2710432fc3ffb83275532a6a894dc4c4095d49ad59f1'
+            'f09dc6369ffc4fe4362cbd49b6ac6c4a7471375ac5d884c71b0a625a889c38c4'
+            '1c761f8c8fd4b0943e610bea7359ce30f8a4aef9dc7d346d94f4b0d92992ce43'
+            'ec3df2484d57baea3a9360d1bc0938de28ba70b38d5bcce18a126c94c62683d7'
+            '23417b900db3de3f49179ce9d48927955dc628ee5abaae92588bc761f9bbdf75'
+            'abb6a45c5faef3caf70d3f4c9f8107bd00c33f2a5e0e01502ebc852cf4c0a1ec'
+            'e4af8a6b0f52ea5b3b9c226b855f04464d5da5079062d9d22a7eae0e1a3a9705'
+            '616cec5b7762dab4c2a82790d0f0de2c88fb544f6fa01c6cc8dd899f10c9ea61'
+            'feb09fd9b1f086392acc5152312924d1476078cdfb0e5c746d392bd7f26fb1d4'
+            '80bc4d25e6283e1220d3b1f6c99ffc6f1af01f21f8b7a09663ae222cfb52a370')
+
+prepare() {
+  patch -d "android_translation_layer-$_atl" -Np1 < "$srcdir/egl-back-buffer.patch"
+}
+
+build() {
+  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+  bash build-atl "$_runtime" "${OMARCHY_BUILD_JOBS:-$(nproc)}"
+}
+
+check() {
+  bash check-atl "$_runtime"
+}
+
+package() {
+  # Provided by Aurora's kernel package, outside the ALARM build root.
+  depends+=(aurora-userpages)
+  mv image/usr "$pkgdir/"
+}

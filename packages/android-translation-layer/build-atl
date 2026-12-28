@@ -1,0 +1,78 @@
+#!/usr/bin/bash
+# Run from the unpacked source directory, with the JDK selected by the recipe.
+set -euo pipefail
+runtime=$1
+jobs=$2
+stage=$PWD/stage/usr
+export PATH="$JAVA_HOME/bin:$PATH"
+
+# The JNI bindings need features that the distro wolfSSL does not enable.
+# Link only into the private JNI library. Never replace the system TLS library.
+(
+    cd wolfssl-5.9.6-stable
+    ./autogen.sh
+    CFLAGS="${CFLAGS:-} -fPIC" ./configure --prefix="$PWD/../wolf" \
+        --disable-shared --enable-static --enable-reproducible-build \
+        --disable-opensslall --disable-opensslextra --enable-aescbc-length-checks \
+        --enable-curve25519 --enable-ed25519 --enable-ed25519-stream --disable-oldtls \
+        --enable-base64encode --enable-tlsx --enable-scrypt --disable-examples \
+        --enable-keygen --enable-wolfssh --enable-jni
+    make -j"$jobs"
+    make install
+)
+make -C vixl-8.0.0 -f ../vixl.mk -j"$jobs"
+ln -sfn "$PWD/vixl-8.0.0/src" wolf/include/vixl
+ln -sfn "$PWD/vixl-8.0.0/libvixl.a" wolf/lib/libvixl.a
+
+meson setup bionic-build bionic_translation-*/ --prefix=/usr --libdir=lib \
+    --buildtype=plain --wrap-mode=nodownload
+meson compile -C bionic-build -j "$jobs"
+meson install -C bionic-build --no-rebuild --destdir "$PWD/stage"
+
+# ART needs the guest loader at link time. Stage the host tools and Java
+# boot class path for ATL, without installing anything into the build host.
+export LD_LIBRARY_PATH="$stage/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+(
+    export LIBRARY_PATH="$stage/lib:$PWD/wolf/lib"
+    export C_INCLUDE_PATH="$PWD/wolf/include"
+    make -C art_standalone-*/ -j"$jobs" ____PREFIX=/usr ____LIBDIR=lib \
+        HOST_RELEASE_CFLAGS='-O2 -g0 -fno-strict-aliasing' ART_NDEBUG_OPT_FLAG=-O2
+    make -C art_standalone-*/ ____PREFIX="$stage" ____LIBDIR=lib install
+)
+sed -i "s|^prefix=.*|prefix=$stage|" "$stage/lib/pkgconfig/art-standalone.pc"
+export PKG_CONFIG_PATH="$stage/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export PATH="$stage/bin:$PATH"
+export LDFLAGS="-L$stage/lib ${LDFLAGS:-}"
+meson setup atl-build android_translation_layer-*/ --prefix="$runtime" \
+    --libdir=lib --datadir=/usr/share --buildtype=plain --wrap-mode=nodownload \
+    -Dasm_jar_path="$PWD/asm-9.8.jar" -Dasm_tree_jar_path="$PWD/asm-tree-9.8.jar" \
+    -Dgetopt_jar_path="$PWD/java-getopt-1.0.13.jar"
+meson compile -C atl-build -j "$jobs"
+meson install -C atl-build --no-rebuild --destdir "$PWD/image"
+
+# Keep the Android libraries out of the system linker search path. The
+# standalone dx, development headers and non-dexed jars are build inputs.
+mkdir -p "image$runtime/lib/java" image/usr/share
+tar -C "$stage" -cf - bin/dex2oat lib/art lib/java/dex | tar -C "image$runtime" -xf -
+tar -C "$stage" -cf - share/bionic_translation | tar -C image/usr -xf -
+(
+    cd "$stage/lib"
+    tar -cf - ./*.so.* | tar -C "$OLDPWD/image$runtime/lib" -xf -
+)
+install -Dm644 android-translation-layer.desktop -t image/usr/share/applications
+sed "s|@RUNTIME@|$runtime|g" android-translation-layer > launcher
+install -Dm755 launcher image/usr/bin/android-translation-layer
+licenses=image/usr/share/licenses/android-translation-layer
+install -Dm644 vixl-8.0.0/LICENCE "$licenses/VIXL"
+install -Dm644 wolfssl-5.9.6-stable/COPYING "$licenses/wolfSSL"
+install -Dm644 android_translation_layer-*/LICENSE.txt "$licenses/ATL"
+install -Dm644 art_standalone-*/libcore/LICENSE "$licenses/libcore"
+cat art_standalone-*/{art,libcore,external/*}/NOTICE > "$licenses/ART-NOTICE"
+install -Dm644 README.aurora -t image/usr/share/doc/android-translation-layer
+(
+    cd bionic_translation-*/
+    cat NOTE linker/NOTICE
+    for file in linker/*.{c,h} libstdc++_standalone/{*.cpp,include/*}; do
+        sed -n '/^ \* Copyright/,/^ \*\//p' "$file"
+    done
+) > "$licenses/bionic-NOTICE"

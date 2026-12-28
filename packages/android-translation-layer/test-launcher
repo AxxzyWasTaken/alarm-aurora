@@ -1,0 +1,50 @@
+#!/usr/bin/bash
+set -eu
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp"/{bin,lib}
+sed -e "s|@RUNTIME@|$tmp|g" -e "s|/usr/bin/userpages|$tmp/bin/userpages|g" \
+    -e "s|/usr/bin/android-translation-layer|$tmp/run|g" "$1" > "$tmp/run"
+cat > "$tmp/bin/getconf" <<'EOF'
+#!/bin/sh
+test "$1" = PAGESIZE && echo "$pages"
+EOF
+cat > "$tmp/bin/userpages" <<'EOF'
+#!/bin/sh
+test "$1" = 4k && test "$pages" = 16384 || exit 20
+shift
+export pages=${newpages:-4096}
+exec "$@"
+EOF
+cat > "$tmp/bin/zenity" <<'EOF'
+#!/bin/sh
+exit "$choice"
+EOF
+cat > "$tmp/bin/android-translation-layer" <<'EOF'
+#!/bin/sh
+test "$pages" = 4096 && test "$LD_LIBRARY_PATH" = "$tmp/lib" || exit 22
+printf '%s\0' "$@" > "$tmp/args"
+EOF
+chmod +x "$tmp/run" "$tmp"/bin/*
+export PATH="$tmp/bin:$PATH" tmp
+unset LD_LIBRARY_PATH _ATL_REQUESTED_4K newpages
+apk="$tmp/a file with spaces & 'quotes'.apk"
+touch "$apk" "$tmp/a:b.apk"
+for pages in 4096 16384; do
+    export pages
+    "$tmp/run" "$apk" -l org/example/Main
+    printf '%s\0' "$apk" -l org/example/Main | cmp - "$tmp/args"
+    rm "$tmp/args"
+    if choice=1 "$tmp/run" --open-apk "$apk"; then exit 1; fi
+    if choice=0 "$tmp/run" --open-apk "$tmp/a:b.apk"; then exit 1; fi
+    if choice=0 "$tmp/run" --open-apk "$apk" --install; then exit 1; fi
+    test ! -e "$tmp/args"
+    choice=0 "$tmp/run" --open-apk "$apk"
+    printf '%s\0' "$apk" | cmp - "$tmp/args"
+done
+
+# Reject a launcher that claims success without changing the page size.
+rm "$tmp/args"
+if pages=16384 newpages=16384 "$tmp/run" "$apk" 2>"$tmp/error"; then exit 1; fi
+grep -q 'requires 4 KiB' "$tmp/error"
+test ! -e "$tmp/args"

@@ -1,0 +1,70 @@
+Keep a valid Android framebuffer while GTK owns the other buffers
+
+The Android EGL context has no window-system framebuffer. Binding zero
+on a buffer timeout makes the next frame fail with GL_INVALID_FRAMEBUFFER_OPERATION.
+Reserve a replacement before submission. If the queue times out, skip that
+presentation and keep the render thread's existing buffer. Give each GTK
+callback its own submitted buffer so a later swap cannot replace it.
+
+diff --git a/src/libandroid/egl.c b/src/libandroid/egl.c
+index 30ba805..bcc53bb 100644
+--- a/src/libandroid/egl.c
++++ b/src/libandroid/egl.c
+@@ -208,7 +208,6 @@ struct _ATLSurface {
+ 		uint32_t gl_framebuffer;
+ 	} buffers[NUM_BUFFERS];
+ 	struct atl_surface_buffer *back_buffer;
+-	struct atl_surface_buffer *front_buffer;
+ 	GAsyncQueue *vsync;
+ 	GAsyncQueue *unused_buffers;
+ 	gboolean destroyed;
+@@ -420,12 +419,13 @@ static void frame_callback(SurfaceViewWidget *surface_view_widget)
+ static gboolean queue_texture(gpointer data)
+ {
+ 	static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC glEGLImageTargetTexture2DOES = NULL;
+-	ATLSurface *atl_surface = data;
++	/* This callback owns the reference for this particular submission. */
++	struct atl_surface_buffer *buffer = data;
++	ATLSurface *atl_surface = buffer->surface;
+ 	if (atl_surface->destroyed) {
+ 		g_object_unref(atl_surface);
+ 		return G_SOURCE_REMOVE;
+ 	}
+-	struct atl_surface_buffer *buffer = atl_surface->front_buffer;
+ 	if (!buffer->texture_builder) {
+ 		GLuint texture_id;
+ 		GdkGLContext *gtk_gl_context = gdk_surface_create_gl_context(gtk_native_get_surface(gtk_widget_get_native(GTK_WIDGET(atl_surface->surface_view_widget))), NULL);
+@@ -463,18 +463,23 @@ EGLBoolean bionic_eglSwapBuffers(EGLDisplay display, EGLSurface surface)
+ 	}
+ 	ATLSurface *atl_surface = surface;
+ 
++	if (!atl_surface->back_buffer)
++		return EGL_FALSE;
++
+ 	glFlush();
+-	if (atl_surface->back_buffer) {
+-		g_async_queue_timeout_pop(atl_surface->vsync, 50000); // 50ms
+-		atl_surface->front_buffer = atl_surface->back_buffer;
+-		atl_surface->back_buffer = NULL;
+-		g_idle_add_full(G_PRIORITY_HIGH_IDLE + 20, queue_texture, g_object_ref(atl_surface), NULL);
++	g_async_queue_timeout_pop(atl_surface->vsync, 50000); // 50ms
++
++	/* A surfaceless EGL context has no default framebuffer. Reserve the
++	 * next buffer before submitting this one to GTK. If GTK is behind,
++	 * skip this presentation and keep drawing into the unsubmitted FBO. */
++	struct atl_surface_buffer *next = g_async_queue_timeout_pop(atl_surface->unused_buffers, 100000);
++	if (next) {
++		struct atl_surface_buffer *submitted = atl_surface->back_buffer;
++		atl_surface->back_buffer = next;
++		g_object_ref(atl_surface);
++		g_idle_add_full(G_PRIORITY_HIGH_IDLE + 20, queue_texture, submitted, NULL);
+ 	}
+-	atl_surface->back_buffer = g_async_queue_timeout_pop(atl_surface->unused_buffers, 100000); // 100ms
+-	if (atl_surface->back_buffer)
+-		glBindFramebuffer(GL_FRAMEBUFFER, atl_surface->back_buffer->gl_framebuffer);
+-	else
+-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++	glBindFramebuffer(GL_FRAMEBUFFER, atl_surface->back_buffer->gl_framebuffer);
+ 
+ 	return EGL_TRUE;
+ }

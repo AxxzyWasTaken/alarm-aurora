@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+set -euo pipefail
+runtime=$PWD/image$1
+desktop-file-validate android-translation-layer.desktop
+bash test-launcher android-translation-layer
+export LD_LIBRARY_PATH="$runtime/lib:$runtime/lib/art:$runtime/lib/java/dex/android_translation_layer/natives"
+"$runtime/bin/android-translation-layer" --help | grep 'extra-jvm-option'
+for file in "$runtime/bin/dex2oat" "$runtime/lib/java/dex/art/natives/"*.so; do
+    libs=$(ldd "$file")
+    if grep -F 'not found' <<< "$libs"; then exit 1; fi
+done
+for jar in "$runtime/lib/java/dex/"{art/core-oj-hostdex,android_translation_layer/api-impl}.jar; do
+    unzip -tq "$jar" classes.dex
+done
