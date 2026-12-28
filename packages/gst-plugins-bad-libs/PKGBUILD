@@ -14,7 +14,7 @@
 #  - build v7 with thumb
 
 # Source and split-package manifests from Arch Linux ARM extra/gstreamer at
-# 422a1b2be9a4e907fc78fc5fc56ed4a9d7155478 (1.28.10-2).
+# dfde94dafd6f64330506601e57f2c5c72d52cc02 (1.28.10-3).
 # The six packages share an exact dependency on gst-plugins-bad-libs.
 # Keep exact dependencies on the unmodified split packages at the ALARM
 # release. Update this recipe with the stock GStreamer package set.
@@ -28,8 +28,8 @@ pkgname=(
   gst-devtools
 )
 pkgver=1.28.10
-pkgrel=2.1
-_stock_pkgrel=2
+pkgrel=3.1
+_stock_pkgrel=3
 pkgdesc="Multimedia graph framework"
 url="https://gstreamer.freedesktop.org/"
 arch=(aarch64)
