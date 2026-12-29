@@ -54,7 +54,7 @@ class ProResV4l2Tests(unittest.TestCase):
         text = (ROOT / 'packages/ffmpeg/PKGBUILD').read_text()
         self.assertIn('    --enable-v4l2-m2m \\\n', text)
         # ALARM's 2:9.1-4; the Aurora pkgrel sorts above it.
-        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-4.4')
+        self.assertEqual(recipe('ffmpeg', 'echo "$epoch:$pkgver-$pkgrel"').strip(), '2:9.1-4.5')
         # Record the x265 soname so pacman -Syu refuses an incompatible x265 upgrade.
         pkg_fn = recipe('ffmpeg', 'declare -f package')
         self.assertIn('libx265.so', pkg_fn)
