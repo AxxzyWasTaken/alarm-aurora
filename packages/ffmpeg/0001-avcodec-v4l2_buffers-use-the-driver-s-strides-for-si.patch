@@ -21,8 +21,8 @@ planes fit the buffer. The NV12, NV21 and YUV420P results are unchanged.
 
 Signed-off-by: Ryan Murray <ryan@aurorasilicon.org>
 ---
- libavcodec/v4l2_buffers.c | 126 +++++++++++++++++++++++++++-----------
- 1 file changed, 90 insertions(+), 36 deletions(-)
+ libavcodec/v4l2_buffers.c | 131 ++++++++++++++++++++++++++++----------
+ 1 file changed, 95 insertions(+), 36 deletions(-)
 
 diff --git a/libavcodec/v4l2_buffers.c b/libavcodec/v4l2_buffers.c
 index f96c267..4dc6949 100644
@@ -128,7 +128,7 @@ index f96c267..4dc6949 100644
      }
  
      return 0;
-@@ -396,22 +433,39 @@ static int v4l2_buffer_swframe_to_buf(const AVFrame *frame, V4L2Buffer *out)
+@@ -396,22 +433,44 @@ static int v4l2_buffer_swframe_to_buf(const AVFrame *frame, V4L2Buffer *out)
  
      if (!is_planar_format) {
          const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(frame->format);
@@ -161,16 +161,21 @@ index f96c267..4dc6949 100644
 -                return ret;
 -            offset += size;
 +            int h = v4l2_plane_height(desc, i, height);
++            int src_h = v4l2_plane_height(desc, i, frame->height);
++            int copy_h = FFMIN(h, src_h);
 +            int dst_linesize = bytesperline ?
 +                               v4l2_plane_linesize(desc, i, bytesperline) :
 +                               frame->linesize[i];
 +            int bytes = av_image_get_linesize(frame->format, frame->width, i);
 +
-+            if (bytes < 0 || bytes > dst_linesize ||
++            if (bytes < 0 || h < 0 || src_h < 0 || bytes > dst_linesize ||
 +                offset + (size_t)dst_linesize * h > length)
 +                return AVERROR(EINVAL);
 +            av_image_copy_plane(dst + offset, dst_linesize,
-+                                frame->data[i], frame->linesize[i], bytes, h);
++                                frame->data[i], frame->linesize[i], bytes, copy_h);
++            if (copy_h < h)
++                memset(dst + offset + (size_t)dst_linesize * copy_h, 0,
++                       (size_t)dst_linesize * (h - copy_h));
 +            offset += (size_t)dst_linesize * h;
 +        }
 +
