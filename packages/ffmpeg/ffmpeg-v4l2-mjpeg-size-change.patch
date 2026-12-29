@@ -1,10 +1,9 @@
-From 184fe73150813a661c04935c5cee91f1c0fa9089 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: BL3IP <230514768+BL3IP@users.noreply.github.com>
-Date: Thu, 24 Dec 2026 01:05:10 -0500
-Subject: [PATCH 3/3] avcodec/v4l2_m2m_dec: decode MJPEG streams whose image
- size changes
+Date: Tue, 10 Nov 2026 00:00:00 +0000
+Subject: [PATCH] avcodec/v4l2_m2m_dec: restart MJPEG decoder on size change
 
-Every image of an MJPEG stream can have another size or subsampling. The
+Every image in an MJPEG stream can have another size or subsampling. The
 wrapper handles a source change by stopping the capture queue at once and
 waiting until the caller has released every frame. That drops the images
 that are decoded but not fetched yet. In the ffmpeg program it also never
@@ -16,11 +15,17 @@ driver finish the images before it, then continue in a new context.
 Frames that are still in use keep the old context alive, so nothing has
 to wait for them.
 
+Handle JPEG 0xff fill bytes, short/non-SOI packets, and malformed marker
+lengths in SOF scanning; check context validity before taking member
+pointers and clean up partial contexts if restart init fails; and avoid
+draining stalls when capture is not streaming or returns EAGAIN.
+
 Signed-off-by: BL3IP <230514768+BL3IP@users.noreply.github.com>
+Signed-off-by: Ben Gubler <git@bgub.dev>
 ---
- libavcodec/v4l2_m2m.h     |  3 ++
- libavcodec/v4l2_m2m_dec.c | 76 +++++++++++++++++++++++++++++++++++++++
- 2 files changed, 79 insertions(+)
+ libavcodec/v4l2_m2m.h     |   3 ++
+ libavcodec/v4l2_m2m_dec.c | 110 +++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 111 insertions(+), 2 deletions(-)
 
 diff --git a/libavcodec/v4l2_m2m.h b/libavcodec/v4l2_m2m.h
 index 36eb23b..eedf1f7 100644
@@ -37,7 +42,7 @@ index 36eb23b..eedf1f7 100644
      void *priv;
  } V4L2m2mContext;
 diff --git a/libavcodec/v4l2_m2m_dec.c b/libavcodec/v4l2_m2m_dec.c
-index a5a2a15..0193b1f 100644
+index a5a2a15..73bb213 100644
 --- a/libavcodec/v4l2_m2m_dec.c
 +++ b/libavcodec/v4l2_m2m_dec.c
 @@ -23,6 +23,7 @@
@@ -48,26 +53,48 @@ index a5a2a15..0193b1f 100644
  #include "libavutil/pixfmt.h"
  #include "libavutil/pixdesc.h"
  #include "libavutil/opt.h"
-@@ -160,6 +161,55 @@ static int v4l2_wait_frame(V4L2m2mContext *s, AVFrame *frame)
+@@ -160,13 +161,92 @@ static int v4l2_wait_frame(V4L2m2mContext *s, AVFrame *frame)
      return ret;
  }
  
 +/* Read the size, components and sampling factors of a JPEG image. */
 +static int v4l2_mjpeg_read_sof(const AVPacket *pkt, uint8_t sof[15])
 +{
-+    const uint8_t *p = pkt->data + 2, *end = pkt->data + pkt->size;
++    const uint8_t *p, *end;
 +
-+    while (end - p >= 19 && p[0] == 0xff) {
-+        int len = AV_RB16(p + 2);
++    if (!pkt->data || pkt->size < 4 || pkt->data[0] != 0xff || pkt->data[1] != 0xd8)
++        return 0;
 +
-+        if (p[1] >= 0xc0 && p[1] <= 0xcf && p[1] != 0xc4 && p[1] != 0xc8 && p[1] != 0xcc) {
++    p = pkt->data + 2;
++    end = pkt->data + pkt->size;
++
++    while (p < end && *p == 0xff) {
++        uint8_t marker;
++        int len;
++
++        while (p < end && *p == 0xff)
++            p++;
++        if (p >= end)
++            break;
++        marker = *p++;
++        if ((marker >= 0xd0 && marker <= 0xd8) || marker == 0x01)
++            continue;
++        if (marker == 0x00 || marker == 0xd9 || marker == 0xda)
++            break;
++        if (end - p < 2)
++            break;
++        len = AV_RB16(p);
++        if (len < 2 || len > end - p)
++            break;
++        if (marker >= 0xc0 && marker <= 0xcf &&
++            marker != 0xc4 && marker != 0xc8 && marker != 0xcc) {
++            if (len < 8)
++                break;
 +            memset(sof, 0, 15);
-+            memcpy(sof, p + 4, av_clip(len - 2, 0, 15));
++            memcpy(sof, p + 2, FFMIN(len - 2, 15));
 +            return 1;
 +        }
-+        if (len > end - p - 2)
-+            break;
-+        p += p[1] == 0xff ? 1 : 2 + len;
++        p += len;
 +    }
 +
 +    return 0;
@@ -94,6 +121,7 @@ index a5a2a15..0193b1f 100644
 +    ret = v4l2_decode_init(avctx);
 +    if (ret < 0) {
 +        av_packet_unref(&pkt);
++        ff_v4l2_m2m_codec_end(priv);
 +        return ret;
 +    }
 +
@@ -104,18 +132,23 @@ index a5a2a15..0193b1f 100644
  static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
  {
      V4L2m2mContext *s = ((V4L2m2mPriv*)avctx->priv_data)->context;
-@@ -167,6 +217,10 @@ static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
-     V4L2Context *const output = &s->output;
+-    V4L2Context *const capture = &s->capture;
+-    V4L2Context *const output = &s->output;
++    V4L2Context *capture;
++    V4L2Context *output;
      int ret;
  
 +    /* a restart failed */
 +    if (!s || s->fd < 0)
 +        return AVERROR_EXTERNAL;
 +
++    capture = &s->capture;
++    output = &s->output;
++
      if (s->refused) {
          s->refused--;
          return AVERROR_INVALIDDATA;
-@@ -182,6 +236,28 @@ static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+@@ -182,6 +262,32 @@ static int v4l2_receive_frame(AVCodecContext *avctx, AVFrame *frame)
          }
      }
  
@@ -124,14 +157,18 @@ index a5a2a15..0193b1f 100644
 +
 +        if (v4l2_mjpeg_read_sof(&s->buf_pkt, sof) && memcmp(sof, s->jpeg_sof, sizeof(sof))) {
 +            if (output->streamon) {
-+                AVPacket stop = { 0 };
++                if (capture->streamon) {
++                    AVPacket stop = { 0 };
 +
-+                /* hand out the images before this one first */
-+                if (!s->draining)
-+                    ff_v4l2_context_enqueue_packet(output, &stop);
-+                ret = v4l2_wait_frame(s, frame);
-+                if (ret != AVERROR_EOF)
-+                    return ret;
++                    /* hand out the images before this one first */
++                    if (!s->draining)
++                        ff_v4l2_context_enqueue_packet(output, &stop);
++                    ret = v4l2_wait_frame(s, frame);
++                    if (ret == AVERROR(EAGAIN) && capture->streamon)
++                        ret = v4l2_wait_frame(s, frame);
++                    if (ret != AVERROR_EOF && ret != AVERROR(EAGAIN))
++                        return ret;
++                }
 +                ret = v4l2_mjpeg_restart(avctx, sof);
 +                if (ret < 0)
 +                    return ret;
